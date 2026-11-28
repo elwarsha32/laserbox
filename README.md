@@ -1,4 +1,4 @@
-# مولّد البوكسات — Laser Box Generator
+# الورشة CNC — Laser Box Generator
 
 Static PWA (no backend). Open `index.html` via any static host (GitHub Pages etc.).
 

@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14532d">
-<title>مولّد البوكسات — ورشة الليزر</title>
+<meta name="apple-mobile-web-app-title" content="الورشة CNC">
+<title>الورشة CNC</title>
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <style>
@@ -68,13 +69,14 @@ footer { text-align: center; font-size: 12px; color: #777; margin-top: 16px; }
 </head>
 <body>
 <header>
-  <h1>مولّد البوكسات</h1>
+  <h1>الورشة CNC</h1>
   <p class="sub">تصميم بوكسات الليزر + نقش الأسماء + ترتيب على اللوح — شغال أوفلاين</p>
 </header>
 <nav class="tabs">
   <button class="tabbtn active" data-sec="box">البوكسات</button>
   <button class="tabbtn" data-sec="hinge">المفصلة الحية</button>
   <button class="tabbtn" data-sec="nest">الترتيب على اللوح</button>
+  <button class="tabbtn" data-sec="kerf">اختبار الكيرف</button>
 </nav>
 
 <main>
@@ -84,6 +86,20 @@ footer { text-align: center; font-size: 12px; color: #777; margin-top: 16px; }
       <label>نوع البوكس
         <select id="boxType"></select>
       </label>
+      <div class="grid3">
+        <label>الخامة (نقطة بداية)
+          <select id="inMaterial">
+            <option value="">— اختار —</option>
+            <option value="3,0.15">خشب أبلكاش 3 مم</option>
+            <option value="4,0.15">خشب أبلكاش 4 مم</option>
+            <option value="6,0.2">خشب أبلكاش 6 مم</option>
+            <option value="3,0.15">MDF 3 مم</option>
+            <option value="6,0.2">MDF 6 مم</option>
+            <option value="3,0.1">أكريليك 3 مم</option>
+          </select>
+        </label>
+        <label class="chip" style="align-self:end"><input id="inInside" type="checkbox"> المقاسات من جوّه (داخلية)</label>
+      </div>
       <div class="grid3">
         <label>الطول (مم)<input id="inL" type="number" value="150" min="1"></label>
         <label>العرض (مم)<input id="inW" type="number" value="100" min="1"></label>
@@ -103,7 +119,8 @@ footer { text-align: center; font-size: 12px; color: #777; margin-top: 16px; }
         <label id="inLidDepthRow" style="display:none">عمق الغطاء (مم)<input id="inLidDepth" type="number" value="20" min="5"></label>
         <label id="inGapRow" style="display:none">لعب الغطاء المنزلق (مم)<input id="inGap" type="number" value="0.5" min="0" step="0.1"></label>
         <label id="inHingeRow" style="display:none">عرض المفصلة الحية (مم)<input id="inHinge" type="number" value="12" min="8" step="1"></label>
-        <label id="inDivRow" style="display:none">عدد الفواصل<input id="inDividers" type="number" value="2" min="1" max="4" step="1"></label>
+        <label id="inDivRow" style="display:none">عدد الفواصل (عرضية)<input id="inDividers" type="number" value="2" min="0" max="8" step="1"></label>
+        <label id="inDivWRow" style="display:none">عدد الفواصل (طولية)<input id="inDividersW" type="number" value="1" min="0" max="8" step="1"></label>
         <label id="inWallRow" style="display:none">سماكة الحيطة (مم)<input id="inWall" type="number" value="4" min="1.5" step="0.5"></label>
       </div>
     </div>
@@ -217,6 +234,27 @@ footer { text-align: center; font-size: 12px; color: #777; margin-top: 16px; }
       <button id="runNest" class="primary">رتّب</button>
       <button id="exportNestSvg">تصدير SVG</button>
       <button id="exportNestDxf">تصدير DXF</button>
+    </div>
+  </section>
+
+  <!-- ===== KERF TEST ===== -->
+  <section id="sec-kerf" class="section" style="display:none">
+    <div class="card">
+      <h2>اختبار الكيرف (معايرة الشبك)</h2>
+      <div class="grid3">
+        <label>سماكة الخامة (مم)<input id="kfT" type="number" value="3" step="0.1"></label>
+        <label>أول قيمة كيرف<input id="kfFrom" type="number" value="0" step="0.01"></label>
+        <label>آخر قيمة كيرف<input id="kfTo" type="number" value="0.3" step="0.01"></label>
+      </div>
+      <div class="grid3">
+        <label>عدد المحاولات<input id="kfN" type="number" value="7" min="2" max="12"></label>
+      </div>
+      <p class="hint">بيطلّع أزواج سن وفتحة، كل زوج مكتوب عليه قيمة الكيرف. اقطعهم وجرّب أنهي زوج بيتركّب مشدود من غير غراء، واستخدم القيمة دي في البوكس.</p>
+    </div>
+    <div class="actions">
+      <button id="runKerf" class="primary">اعمل ملف الاختبار</button>
+      <button id="exportKerfSvg">تصدير SVG</button>
+      <button id="exportKerfDxf">تصدير DXF</button>
     </div>
   </section>
 
@@ -1350,6 +1388,43 @@ try {
     }
   };
 
+  // ---------- compartment tray: open box + half-lap dividers in both directions ----------
+  function trayDividers(o) {
+    const t = o.t, k = o.kerf || 0, L = o.L, W = o.W, H = o.H;
+    const nA = Math.max(0, Math.min(8, Math.round(o.dividersW != null ? o.dividersW : 1)));   // run along L, spaced across W
+    const nB = Math.max(0, Math.min(8, Math.round(o.dividers != null ? o.dividers : 2)));     // run along W, spaced across L
+    const hi = Math.max(6, H - t), lenA = L - 2 * t, lenB = W - 2 * t, sw = Math.max(0.5, t - k);
+    const xs = [], ys = [];
+    for (let i = 1; i <= nB; i++) xs.push(L * i / (nB + 1) - t);        // centers in A's frame
+    for (let j = 1; j <= nA; j++) ys.push(W * j / (nA + 1) - t);        // centers in B's frame
+    const A = [], B = [];
+    for (let j = 0; j < nA; j++) {
+      const pts = [[0, 0], [lenA, 0], [lenA, hi]];
+      for (const c of xs.slice().reverse()) pts.push([c + sw / 2, hi], [c + sw / 2, hi / 2], [c - sw / 2, hi / 2], [c - sw / 2, hi]);
+      pts.push([0, hi]);
+      A.push({ key: 'divA' + (j + 1), name: 'فاصل طولي ' + (j + 1), w: lenA, h: hi, loops: [pts], slots: [] });
+    }
+    for (let i = 0; i < nB; i++) {
+      const pts = [[0, 0]];
+      for (const c of ys) pts.push([c - sw / 2, 0], [c - sw / 2, hi / 2], [c + sw / 2, hi / 2], [c + sw / 2, 0]);
+      pts.push([lenB, 0], [lenB, hi], [0, hi]);
+      B.push({ key: 'divB' + (i + 1), name: 'فاصل عرضي ' + (i + 1), w: lenB, h: hi, loops: [pts], slots: [] });
+    }
+    return { A, B, xs, ys, hi, nA, nB };
+  }
+  types.tray = {
+    label: 'صينية بفواصل (كومبارتمنت)',
+    faces: ['front', 'back', 'left', 'right', 'bottom'],
+    ui: { dividers: true, dividersW: true },
+    build(o) { const d = trayDividers(o); return wallSet(o.L, o.W, o.H, o.t, o.kerf, false).concat(d.A, d.B); },
+    assemble(o) {
+      const d = trayDividers(o), t = o.t, P = bodyParts(o, false);
+      for (let j = 0; j < d.nA; j++) P.push({ key: 'divA' + (j + 1), name: 'فاصل', pts: rectPts(o.L - 2 * t, d.hi), O: [t, o.W * (j + 1) / (d.nA + 1) - t / 2, t + d.hi], U: [1, 0, 0], V: [0, 0, -1], dir: [0, 1, 0], thick: t });
+      for (let i = 0; i < d.nB; i++) P.push({ key: 'divB' + (i + 1), name: 'فاصل', pts: rectPts(o.W - 2 * t, d.hi), O: [o.L * (i + 1) / (d.nB + 1) - t / 2, t, t + d.hi], U: [0, 1, 0], V: [0, 0, -1], dir: [1, 0, 0], thick: t });
+      return P;
+    }
+  };
+
   // apply manual tab settings before every build
   for (const k in types) {
     const orig = types[k].build;
@@ -1721,6 +1796,7 @@ try {
     if (opts.sheet) {
       s += '<rect x="' + r3(pad) + '" y="' + r3(pad) + '" width="' + r3(opts.sheet.w) + '" height="' + r3(opts.sheet.h) + '" fill="none" stroke="#999999" stroke-width="0.2" stroke-dasharray="3 2"/>\n';
     }
+    let idn = 1;
     for (const it of items) {
       let d = '';
       for (const l of it.loops) {
@@ -1729,7 +1805,7 @@ try {
         if (!it.open) d += 'Z';
       }
       const col = COLORS[it.layer] || COLORS.cut;
-      s += '<path d="' + d + '" fill="' + (it.layer === 'engrave' ? col : 'none') + '" fill-opacity="0.25" stroke="' + col + '" stroke-width="0.1"/>\n';
+      s += '<path id="' + (it.id ? it.id + '-' + (idn++) : 'item' + (idn++)) + '" d="' + d + '" fill="' + (it.layer === 'engrave' ? col : 'none') + '" fill-opacity="0.25" stroke="' + col + '" stroke-width="0.1"/>\n';
     }
     s += '</svg>\n';
     return s;
@@ -2029,7 +2105,8 @@ try {
       t: num('inT'), kerf: num('inKerf'),
       tabW: num('inTabW'), tabN: num('inTabN'),
       lidDepth: num('inLidDepth'), gap: num('inGap'),
-      hinge: num('inHinge'), dividers: num('inDividers'), wall: num('inWall'),
+      hinge: num('inHinge'), dividers: num('inDividers'), dividersW: num('inDividersW'), wall: num('inWall'),
+      inside: $('inInside').checked,
       text: $('inText').value.trim(),
       font: $('inFont').value,
       textSize: num('inTextSize'),
@@ -2067,6 +2144,7 @@ try {
     $('inGapRow').style.display = ui.gap ? '' : 'none';
     $('inHingeRow').style.display = ui.hinge ? '' : 'none';
     $('inDivRow').style.display = ui.dividers ? '' : 'none';
+    $('inDivWRow').style.display = ui.dividersW ? '' : 'none';
     $('inWallRow').style.display = ui.wall ? '' : 'none';
   }
 
@@ -2093,7 +2171,17 @@ try {
     return { parts };
   }
 
+  const INSIDE_OK = ['closed', 'open', 'lid', 'slide', 'drawer', 'hinged', 'jewelry', 'tray'];
+  function toOutside(o) {
+    if (!o.inside || INSIDE_OK.indexOf(o.type) < 0) return o;
+    const r = Object.assign({}, o);
+    r.L = o.L + 2 * o.t; r.W = o.W + 2 * o.t;
+    r.H = o.H + (o.type === 'closed' ? 2 : 1) * o.t;
+    return r;
+  }
+
   async function buildBoxItems(o) {
+    o = toOutside(o);
     const type = window.BoxTypes[o.type];
     const panels = type.build(o);
     let textShape = null;
@@ -2146,7 +2234,7 @@ try {
       const b = window.BoxGeo.bbox(pl.part.items.map(it => ({ pts: it.loops.flat() })));
       const ox = pl.x - b.x0, oy = pl.y - b.y0;
       for (const it of pl.part.items) {
-        items.push({ loops: it.loops.map(l => l.map(q => [q[0] + ox, q[1] + oy])), layer: it.layer, open: it.open });
+        items.push({ loops: it.loops.map(l => l.map(q => [q[0] + ox, q[1] + oy])), layer: it.layer, open: it.open, id: pl.part.panel.key });
       }
     }
     return {
@@ -2224,6 +2312,8 @@ try {
     if (d.hinge != null) $('inHinge').value = d.hinge;
     if (d.dividers != null) $('inDividers').value = d.dividers;
     if (d.wall != null) $('inWall').value = d.wall;
+    if (d.dividersW != null) $('inDividersW').value = d.dividersW;
+    $('inInside').checked = !!d.inside;
     $('inText').value = d.text; $('inFont').value = d.font;
     $('inTextSize').value = d.textSize; $('inTextMode').value = d.textMode;
     $('sheetOn').checked = d.sheetOn; $('sheetW').value = d.sheetW; $('sheetH').value = d.sheetH;
@@ -2327,13 +2417,44 @@ try {
     else window.ExportKit.download('nest-' + stamp + '.dxf', window.ExportKit.dxf(lastNest.items), 'application/dxf');
   }
 
+  // ---------- KERF TEST ----------
+  let lastKerf = null;
+  async function runKerfTest() {
+    const t = num('kfT'), k0 = num('kfFrom'), k1 = num('kfTo'), n = Math.max(2, Math.min(12, Math.round(num('kfN'))));
+    if (t <= 0 || k1 < k0) { alert('راجع القيم'); return; }
+    const g = window.BoxGeo; g.setTab(0, 3);
+    const w = 6 * t + 6, h = 12 + t, items = [];
+    const sh = await window.TextKit.shape('0.00', 'cairo', 4);
+    for (let i = 0; i < n; i++) {
+      const k = k0 + (k1 - k0) * i / (n - 1);
+      const label = k.toFixed(2);
+      const x = 5, y = 5 + i * (2 * h + t * 2 + 14);
+      const male = g.panel(w, h, ['male', 'flat', 'flat', 'flat'], t, k).map(q => [q[0] + x, q[1] + y + t]);
+      const fem = g.panel(w, h, ['female', 'flat', 'flat', 'flat'], t, k).map(q => [q[0] + x + w + 12, q[1] + y + t]);
+      items.push({ loops: [male], layer: 'cut', id: 'male-' + label }, { loops: [fem], layer: 'cut', id: 'female-' + label });
+      const tx = await window.TextKit.shape(label, 'cairo', 4);
+      items.push({ loops: tx.loops.map(l => l.map(q => [q[0] + x + 2, q[1] + y + t + h - 8])), layer: 'engrave', id: 'label-' + label });
+    }
+    g.setTab(0, 0);
+    lastKerf = { items };
+    $('preview').innerHTML = window.ExportKit.svg(items, { pad: 5 });
+    $('partsList').innerHTML = '<span class="partchip">' + n + ' زوج • كيرف ' + k0.toFixed(2) + ' إلى ' + k1.toFixed(2) + '</span>';
+    showView('flat');
+  }
+  function exportKerf(kind) {
+    if (!lastKerf) return;
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (kind === 'svg') window.ExportKit.download('kerf-test-' + stamp + '.svg', window.ExportKit.svg(lastKerf.items, { pad: 2 }), 'image/svg+xml');
+    else window.ExportKit.download('kerf-test-' + stamp + '.dxf', window.ExportKit.dxf(lastKerf.items), 'application/dxf');
+  }
+
   // ---------- INIT ----------
   function switchSection(name) {
     document.querySelectorAll('.section').forEach(s => s.style.display = 'none');
     $('sec-' + name).style.display = '';
     document.querySelectorAll('.tabbtn').forEach(b => b.classList.toggle('active', b.dataset.sec === name));
     $('preview').innerHTML = ''; $('partsList').innerHTML = '';
-    lastBox = lastHinge = lastNest = null;
+    lastBox = lastHinge = lastNest = lastKerf = null;
     if (view3d) view3d.setScene({ parts: [] });
     showView('flat');
   }
@@ -2357,6 +2478,10 @@ try {
       $('spinBtn').classList.toggle('active', view3d.isSpin());
     };
     $('resetView').onclick = () => { if (view3d) view3d.resetView(); };
+    $('inMaterial').onchange = () => { const v = $('inMaterial').value; if (v) { const [t, k] = v.split(','); $('inT').value = t; $('inKerf').value = k; } };
+    $('runKerf').onclick = () => runKerfTest().catch(e => alert('حصلت مشكلة: ' + e.message));
+    $('exportKerfSvg').onclick = () => exportKerf('svg');
+    $('exportKerfDxf').onclick = () => exportKerf('dxf');
     $('presetSave').onclick = presetSave;
     $('presetLoad').onclick = presetLoad;
     $('presetDelete').onclick = presetDelete;
@@ -2399,6 +2524,8 @@ try {
       }
       previewHinge(); out.push('hinge:' + (lastHinge ? 'ok' : 'no'));
       await runNesting(); out.push('nest:' + (lastNest ? lastNest.items.length : 0));
+      await runKerfTest(); out.push('kerf:' + (lastKerf ? lastKerf.items.length : 0));
+      $('inInside').checked = true; $('boxType').value = 'closed'; renderFaceChecks(); await previewBox(); out.push('inside:' + Math.round(lastBox.panels[0].w)); $('inInside').checked = false;
       window.__selftest = report;
       document.title = 'SELFTEST-OK ' + out.join(' ');
     } catch (e) {

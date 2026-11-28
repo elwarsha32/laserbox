@@ -1,5 +1,5 @@
 /* sw.js - offline cache */
-const CACHE = 'laserbox-v2';
+const CACHE = 'laserbox-v3';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest',
   './css/style.css',

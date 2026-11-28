@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14532d">
-<title>مولّد البوكسات — ورشة الليزر</title>
+<meta name="apple-mobile-web-app-title" content="الورشة CNC">
+<title>الورشة CNC</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -12,13 +13,14 @@
 </head>
 <body>
 <header>
-  <h1>مولّد البوكسات</h1>
+  <h1>الورشة CNC</h1>
   <p class="sub">تصميم بوكسات الليزر + نقش الأسماء + ترتيب على اللوح — شغال أوفلاين</p>
 </header>
 <nav class="tabs">
   <button class="tabbtn active" data-sec="box">البوكسات</button>
   <button class="tabbtn" data-sec="hinge">المفصلة الحية</button>
   <button class="tabbtn" data-sec="nest">الترتيب على اللوح</button>
+  <button class="tabbtn" data-sec="kerf">اختبار الكيرف</button>
 </nav>
 
 <main>
@@ -28,6 +30,20 @@
       <label>نوع البوكس
         <select id="boxType"></select>
       </label>
+      <div class="grid3">
+        <label>الخامة (نقطة بداية)
+          <select id="inMaterial">
+            <option value="">— اختار —</option>
+            <option value="3,0.15">خشب أبلكاش 3 مم</option>
+            <option value="4,0.15">خشب أبلكاش 4 مم</option>
+            <option value="6,0.2">خشب أبلكاش 6 مم</option>
+            <option value="3,0.15">MDF 3 مم</option>
+            <option value="6,0.2">MDF 6 مم</option>
+            <option value="3,0.1">أكريليك 3 مم</option>
+          </select>
+        </label>
+        <label class="chip" style="align-self:end"><input id="inInside" type="checkbox"> المقاسات من جوّه (داخلية)</label>
+      </div>
       <div class="grid3">
         <label>الطول (مم)<input id="inL" type="number" value="150" min="1"></label>
         <label>العرض (مم)<input id="inW" type="number" value="100" min="1"></label>
@@ -47,7 +63,8 @@
         <label id="inLidDepthRow" style="display:none">عمق الغطاء (مم)<input id="inLidDepth" type="number" value="20" min="5"></label>
         <label id="inGapRow" style="display:none">لعب الغطاء المنزلق (مم)<input id="inGap" type="number" value="0.5" min="0" step="0.1"></label>
         <label id="inHingeRow" style="display:none">عرض المفصلة الحية (مم)<input id="inHinge" type="number" value="12" min="8" step="1"></label>
-        <label id="inDivRow" style="display:none">عدد الفواصل<input id="inDividers" type="number" value="2" min="1" max="4" step="1"></label>
+        <label id="inDivRow" style="display:none">عدد الفواصل (عرضية)<input id="inDividers" type="number" value="2" min="0" max="8" step="1"></label>
+        <label id="inDivWRow" style="display:none">عدد الفواصل (طولية)<input id="inDividersW" type="number" value="1" min="0" max="8" step="1"></label>
         <label id="inWallRow" style="display:none">سماكة الحيطة (مم)<input id="inWall" type="number" value="4" min="1.5" step="0.5"></label>
       </div>
     </div>
@@ -161,6 +178,27 @@
       <button id="runNest" class="primary">رتّب</button>
       <button id="exportNestSvg">تصدير SVG</button>
       <button id="exportNestDxf">تصدير DXF</button>
+    </div>
+  </section>
+
+  <!-- ===== KERF TEST ===== -->
+  <section id="sec-kerf" class="section" style="display:none">
+    <div class="card">
+      <h2>اختبار الكيرف (معايرة الشبك)</h2>
+      <div class="grid3">
+        <label>سماكة الخامة (مم)<input id="kfT" type="number" value="3" step="0.1"></label>
+        <label>أول قيمة كيرف<input id="kfFrom" type="number" value="0" step="0.01"></label>
+        <label>آخر قيمة كيرف<input id="kfTo" type="number" value="0.3" step="0.01"></label>
+      </div>
+      <div class="grid3">
+        <label>عدد المحاولات<input id="kfN" type="number" value="7" min="2" max="12"></label>
+      </div>
+      <p class="hint">بيطلّع أزواج سن وفتحة، كل زوج مكتوب عليه قيمة الكيرف. اقطعهم وجرّب أنهي زوج بيتركّب مشدود من غير غراء، واستخدم القيمة دي في البوكس.</p>
+    </div>
+    <div class="actions">
+      <button id="runKerf" class="primary">اعمل ملف الاختبار</button>
+      <button id="exportKerfSvg">تصدير SVG</button>
+      <button id="exportKerfDxf">تصدير DXF</button>
     </div>
   </section>
 

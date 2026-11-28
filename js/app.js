@@ -20,7 +20,8 @@
       t: num('inT'), kerf: num('inKerf'),
       tabW: num('inTabW'), tabN: num('inTabN'),
       lidDepth: num('inLidDepth'), gap: num('inGap'),
-      hinge: num('inHinge'), dividers: num('inDividers'), wall: num('inWall'),
+      hinge: num('inHinge'), dividers: num('inDividers'), dividersW: num('inDividersW'), wall: num('inWall'),
+      inside: $('inInside').checked,
       text: $('inText').value.trim(),
       font: $('inFont').value,
       textSize: num('inTextSize'),
@@ -58,6 +59,7 @@
     $('inGapRow').style.display = ui.gap ? '' : 'none';
     $('inHingeRow').style.display = ui.hinge ? '' : 'none';
     $('inDivRow').style.display = ui.dividers ? '' : 'none';
+    $('inDivWRow').style.display = ui.dividersW ? '' : 'none';
     $('inWallRow').style.display = ui.wall ? '' : 'none';
   }
 
@@ -84,7 +86,17 @@
     return { parts };
   }
 
+  const INSIDE_OK = ['closed', 'open', 'lid', 'slide', 'drawer', 'hinged', 'jewelry', 'tray'];
+  function toOutside(o) {
+    if (!o.inside || INSIDE_OK.indexOf(o.type) < 0) return o;
+    const r = Object.assign({}, o);
+    r.L = o.L + 2 * o.t; r.W = o.W + 2 * o.t;
+    r.H = o.H + (o.type === 'closed' ? 2 : 1) * o.t;
+    return r;
+  }
+
   async function buildBoxItems(o) {
+    o = toOutside(o);
     const type = window.BoxTypes[o.type];
     const panels = type.build(o);
     let textShape = null;
@@ -137,7 +149,7 @@
       const b = window.BoxGeo.bbox(pl.part.items.map(it => ({ pts: it.loops.flat() })));
       const ox = pl.x - b.x0, oy = pl.y - b.y0;
       for (const it of pl.part.items) {
-        items.push({ loops: it.loops.map(l => l.map(q => [q[0] + ox, q[1] + oy])), layer: it.layer, open: it.open });
+        items.push({ loops: it.loops.map(l => l.map(q => [q[0] + ox, q[1] + oy])), layer: it.layer, open: it.open, id: pl.part.panel.key });
       }
     }
     return {
@@ -215,6 +227,8 @@
     if (d.hinge != null) $('inHinge').value = d.hinge;
     if (d.dividers != null) $('inDividers').value = d.dividers;
     if (d.wall != null) $('inWall').value = d.wall;
+    if (d.dividersW != null) $('inDividersW').value = d.dividersW;
+    $('inInside').checked = !!d.inside;
     $('inText').value = d.text; $('inFont').value = d.font;
     $('inTextSize').value = d.textSize; $('inTextMode').value = d.textMode;
     $('sheetOn').checked = d.sheetOn; $('sheetW').value = d.sheetW; $('sheetH').value = d.sheetH;
@@ -318,13 +332,44 @@
     else window.ExportKit.download('nest-' + stamp + '.dxf', window.ExportKit.dxf(lastNest.items), 'application/dxf');
   }
 
+  // ---------- KERF TEST ----------
+  let lastKerf = null;
+  async function runKerfTest() {
+    const t = num('kfT'), k0 = num('kfFrom'), k1 = num('kfTo'), n = Math.max(2, Math.min(12, Math.round(num('kfN'))));
+    if (t <= 0 || k1 < k0) { alert('راجع القيم'); return; }
+    const g = window.BoxGeo; g.setTab(0, 3);
+    const w = 6 * t + 6, h = 12 + t, items = [];
+    const sh = await window.TextKit.shape('0.00', 'cairo', 4);
+    for (let i = 0; i < n; i++) {
+      const k = k0 + (k1 - k0) * i / (n - 1);
+      const label = k.toFixed(2);
+      const x = 5, y = 5 + i * (2 * h + t * 2 + 14);
+      const male = g.panel(w, h, ['male', 'flat', 'flat', 'flat'], t, k).map(q => [q[0] + x, q[1] + y + t]);
+      const fem = g.panel(w, h, ['female', 'flat', 'flat', 'flat'], t, k).map(q => [q[0] + x + w + 12, q[1] + y + t]);
+      items.push({ loops: [male], layer: 'cut', id: 'male-' + label }, { loops: [fem], layer: 'cut', id: 'female-' + label });
+      const tx = await window.TextKit.shape(label, 'cairo', 4);
+      items.push({ loops: tx.loops.map(l => l.map(q => [q[0] + x + 2, q[1] + y + t + h - 8])), layer: 'engrave', id: 'label-' + label });
+    }
+    g.setTab(0, 0);
+    lastKerf = { items };
+    $('preview').innerHTML = window.ExportKit.svg(items, { pad: 5 });
+    $('partsList').innerHTML = '<span class="partchip">' + n + ' زوج • كيرف ' + k0.toFixed(2) + ' إلى ' + k1.toFixed(2) + '</span>';
+    showView('flat');
+  }
+  function exportKerf(kind) {
+    if (!lastKerf) return;
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (kind === 'svg') window.ExportKit.download('kerf-test-' + stamp + '.svg', window.ExportKit.svg(lastKerf.items, { pad: 2 }), 'image/svg+xml');
+    else window.ExportKit.download('kerf-test-' + stamp + '.dxf', window.ExportKit.dxf(lastKerf.items), 'application/dxf');
+  }
+
   // ---------- INIT ----------
   function switchSection(name) {
     document.querySelectorAll('.section').forEach(s => s.style.display = 'none');
     $('sec-' + name).style.display = '';
     document.querySelectorAll('.tabbtn').forEach(b => b.classList.toggle('active', b.dataset.sec === name));
     $('preview').innerHTML = ''; $('partsList').innerHTML = '';
-    lastBox = lastHinge = lastNest = null;
+    lastBox = lastHinge = lastNest = lastKerf = null;
     if (view3d) view3d.setScene({ parts: [] });
     showView('flat');
   }
@@ -348,6 +393,10 @@
       $('spinBtn').classList.toggle('active', view3d.isSpin());
     };
     $('resetView').onclick = () => { if (view3d) view3d.resetView(); };
+    $('inMaterial').onchange = () => { const v = $('inMaterial').value; if (v) { const [t, k] = v.split(','); $('inT').value = t; $('inKerf').value = k; } };
+    $('runKerf').onclick = () => runKerfTest().catch(e => alert('حصلت مشكلة: ' + e.message));
+    $('exportKerfSvg').onclick = () => exportKerf('svg');
+    $('exportKerfDxf').onclick = () => exportKerf('dxf');
     $('presetSave').onclick = presetSave;
     $('presetLoad').onclick = presetLoad;
     $('presetDelete').onclick = presetDelete;
@@ -390,6 +439,8 @@
       }
       previewHinge(); out.push('hinge:' + (lastHinge ? 'ok' : 'no'));
       await runNesting(); out.push('nest:' + (lastNest ? lastNest.items.length : 0));
+      await runKerfTest(); out.push('kerf:' + (lastKerf ? lastKerf.items.length : 0));
+      $('inInside').checked = true; $('boxType').value = 'closed'; renderFaceChecks(); await previewBox(); out.push('inside:' + Math.round(lastBox.panels[0].w)); $('inInside').checked = false;
       window.__selftest = report;
       document.title = 'SELFTEST-OK ' + out.join(' ');
     } catch (e) {

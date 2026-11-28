@@ -420,6 +420,43 @@
     }
   };
 
+  // ---------- compartment tray: open box + half-lap dividers in both directions ----------
+  function trayDividers(o) {
+    const t = o.t, k = o.kerf || 0, L = o.L, W = o.W, H = o.H;
+    const nA = Math.max(0, Math.min(8, Math.round(o.dividersW != null ? o.dividersW : 1)));   // run along L, spaced across W
+    const nB = Math.max(0, Math.min(8, Math.round(o.dividers != null ? o.dividers : 2)));     // run along W, spaced across L
+    const hi = Math.max(6, H - t), lenA = L - 2 * t, lenB = W - 2 * t, sw = Math.max(0.5, t - k);
+    const xs = [], ys = [];
+    for (let i = 1; i <= nB; i++) xs.push(L * i / (nB + 1) - t);        // centers in A's frame
+    for (let j = 1; j <= nA; j++) ys.push(W * j / (nA + 1) - t);        // centers in B's frame
+    const A = [], B = [];
+    for (let j = 0; j < nA; j++) {
+      const pts = [[0, 0], [lenA, 0], [lenA, hi]];
+      for (const c of xs.slice().reverse()) pts.push([c + sw / 2, hi], [c + sw / 2, hi / 2], [c - sw / 2, hi / 2], [c - sw / 2, hi]);
+      pts.push([0, hi]);
+      A.push({ key: 'divA' + (j + 1), name: 'فاصل طولي ' + (j + 1), w: lenA, h: hi, loops: [pts], slots: [] });
+    }
+    for (let i = 0; i < nB; i++) {
+      const pts = [[0, 0]];
+      for (const c of ys) pts.push([c - sw / 2, 0], [c - sw / 2, hi / 2], [c + sw / 2, hi / 2], [c + sw / 2, 0]);
+      pts.push([lenB, 0], [lenB, hi], [0, hi]);
+      B.push({ key: 'divB' + (i + 1), name: 'فاصل عرضي ' + (i + 1), w: lenB, h: hi, loops: [pts], slots: [] });
+    }
+    return { A, B, xs, ys, hi, nA, nB };
+  }
+  types.tray = {
+    label: 'صينية بفواصل (كومبارتمنت)',
+    faces: ['front', 'back', 'left', 'right', 'bottom'],
+    ui: { dividers: true, dividersW: true },
+    build(o) { const d = trayDividers(o); return wallSet(o.L, o.W, o.H, o.t, o.kerf, false).concat(d.A, d.B); },
+    assemble(o) {
+      const d = trayDividers(o), t = o.t, P = bodyParts(o, false);
+      for (let j = 0; j < d.nA; j++) P.push({ key: 'divA' + (j + 1), name: 'فاصل', pts: rectPts(o.L - 2 * t, d.hi), O: [t, o.W * (j + 1) / (d.nA + 1) - t / 2, t + d.hi], U: [1, 0, 0], V: [0, 0, -1], dir: [0, 1, 0], thick: t });
+      for (let i = 0; i < d.nB; i++) P.push({ key: 'divB' + (i + 1), name: 'فاصل', pts: rectPts(o.W - 2 * t, d.hi), O: [o.L * (i + 1) / (d.nB + 1) - t / 2, t, t + d.hi], U: [0, 1, 0], V: [0, 0, -1], dir: [1, 0, 0], thick: t });
+      return P;
+    }
+  };
+
   // apply manual tab settings before every build
   for (const k in types) {
     const orig = types[k].build;

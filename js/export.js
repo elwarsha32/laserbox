@@ -26,6 +26,7 @@
     if (opts.sheet) {
       s += '<rect x="' + r3(pad) + '" y="' + r3(pad) + '" width="' + r3(opts.sheet.w) + '" height="' + r3(opts.sheet.h) + '" fill="none" stroke="#999999" stroke-width="0.2" stroke-dasharray="3 2"/>\n';
     }
+    let idn = 1;
     for (const it of items) {
       let d = '';
       for (const l of it.loops) {
@@ -34,7 +35,7 @@
         if (!it.open) d += 'Z';
       }
       const col = COLORS[it.layer] || COLORS.cut;
-      s += '<path d="' + d + '" fill="' + (it.layer === 'engrave' ? col : 'none') + '" fill-opacity="0.25" stroke="' + col + '" stroke-width="0.1"/>\n';
+      s += '<path id="' + (it.id ? it.id + '-' + (idn++) : 'item' + (idn++)) + '" d="' + d + '" fill="' + (it.layer === 'engrave' ? col : 'none') + '" fill-opacity="0.25" stroke="' + col + '" stroke-width="0.1"/>\n';
     }
     s += '</svg>\n';
     return s;
