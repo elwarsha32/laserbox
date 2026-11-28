@@ -275,11 +275,38 @@
     $('textRows').appendChild(row);
   }
 
+  const imported = [];
+  function rotPlace(ls, pl, layer, items) {
+    const rad = (pl.angle || 0) * Math.PI / 180, cos = Math.cos(rad), sin = Math.sin(rad), cx = pl.w / 2, cy = pl.h / 2;
+    const rot = ls.map(l => ({ open: l.open, pts: l.pts.map(q => { const dx = q[0] - cx, dy = q[1] - cy; return [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos]; }) }));
+    const bb = window.ExportKit.bbox([{ loops: rot.map(l => l.pts) }]);
+    rot.forEach(l => items.push({ loops: [l.pts.map(q => [q[0] - bb.x0 + pl.x, q[1] - bb.y0 + pl.y])], layer: layer, open: l.open }));
+  }
+  async function importFiles(files) {
+    for (const f of files) {
+      try {
+        const im = window.Importer.parse(await f.text(), f.name);
+        imported.push(im);
+        const row = document.createElement('div');
+        row.className = 'improw nestrow';
+        row.innerHTML = '<span dir="ltr">' + f.name.replace(/[<>&]/g, '') + ' (' + im.w.toFixed(1) + '×' + im.h.toFixed(1) + ' مم)</span> × <input class="impq" type="number" value="1" min="0"> <select class="impl"><option value="cut">قص</option><option value="engrave">نقش</option></select> <button class="delbtn">✕</button>';
+        row.querySelector('.delbtn').onclick = () => { const k = Array.from($('impRows').children).indexOf(row); imported.splice(k, 1); row.remove(); };
+        $('impRows').appendChild(row);
+      } catch (e) { alert('مقدرتش أقرا ' + f.name + ': ' + e.message); }
+    }
+    $('impFile').value = '';
+  }
+
   let lastNest = null;
   async function runNesting() {
     const sheet = { w: num('nsSheetW'), h: num('nsSheetH') };
     if (sheet.w <= 0 || sheet.h <= 0) { alert('دخل مقاس اللوح'); return; }
-    const angles = Array.from(document.querySelectorAll('.angchk:checked')).map(c => parseInt(c.value));
+    let angles = Array.from(document.querySelectorAll('.angchk:checked')).map(c => parseFloat(c.value));
+    ($('nsAngCustom').value || '').split(/[,،\s]+/).forEach(s => { const v = parseFloat(s); if (!isNaN(v)) angles.push(v); });
+    const stp = parseFloat($('nsAngStep').value);
+    if (stp > 0) for (let v = 0; v < 360; v += stp) angles.push(v);
+    angles = Array.from(new Set(angles.map(v => ((v % 360) + 360) % 360)));
+    if (!angles.length) angles = [0];
     const pieces = [];
     document.querySelectorAll('#pieceRows .nestrow').forEach((r, i) => {
       const inp = r.querySelectorAll('input');
@@ -296,7 +323,12 @@
       const sh = await window.TextKit.shape(tj.txt, $('nsFont').value, tj.sz);
       pieces.push({ id: tj.id, w: Math.max(1, sh.w), h: Math.max(1, sh.h), qty: tj.qty, kind: 'text', shape: sh });
     }
-    if (!pieces.length) { alert('ضيف قطع أو كلمات الأول'); return; }
+    imported.forEach((im, i) => {
+      const row = document.querySelectorAll('#impRows .improw')[i]; if (!row) return;
+      const q = parseInt(row.querySelector('.impq').value) || 0;
+      if (q > 0) pieces.push({ id: 'imp' + i, w: Math.max(0.1, im.w), h: Math.max(0.1, im.h), qty: q, kind: 'imp', imp: im, pts: [].concat(...im.loops.map(l => l.pts)), layer: row.querySelector('.impl').value });
+    });
+    if (!pieces.length) { alert('ضيف قطع أو كلمات أو ملف الأول'); return; }
     const res = window.Nesting.pack(pieces, sheet, { spacing: num('nsSpacing'), margin: num('nsMargin'), angles });
     const items = [];
     let used = 0;
@@ -304,6 +336,7 @@
       for (const pl of sheetN) {
         const src = pieces.find(p => pl.id === p.id);
         let loops;
+        if (src.kind === 'imp') { rotPlace(src.imp.loops, pl, src.layer, items); used += pl.w * pl.h; continue; }
         if (src.kind === 'text') loops = src.shape.loops.map(l => l.map(q => [q[0], q[1]]));
         else loops = [[[0, 0], [pl.w, 0], [pl.w, pl.h], [0, pl.h]]];
         used += pl.w * pl.h;
@@ -403,6 +436,7 @@
     $('previewHingeBtn').onclick = previewHinge;
     $('exportHingeSvg').onclick = () => exportHinge('svg');
     $('exportHingeDxf').onclick = () => exportHinge('dxf');
+    $('impFile').onchange = () => importFiles(Array.from($('impFile').files));
     $('addPiece').onclick = () => addPieceRow();
     $('addTextRow').onclick = () => addTextRow();
     $('runNest').onclick = () => runNesting().catch(e => alert('حصلت مشكلة: ' + e.message));
@@ -438,6 +472,13 @@
         out.push(k + ':' + lastBox.panels.length + '/' + faces.length);
       }
       previewHinge(); out.push('hinge:' + (lastHinge ? 'ok' : 'no'));
+      const svgT = '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50"><path d="M10 10 h30 a10 10 0 0 1 10 10 v20 h-50 z"/><circle cx="70" cy="25" r="10"/></svg>';
+      const dxfT = '0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n90\n4\n70\n1\n10\n0\n20\n0\n10\n40\n20\n0\n10\n40\n20\n20\n10\n0\n20\n20\n0\nENDSEC\n0\nEOF\n';
+      await importFiles([{ name: 't.svg', text: async () => svgT }, { name: 't.dxf', text: async () => dxfT }]);
+      $('impRows').querySelectorAll('.impq').forEach(q => q.value = 3);
+      $('nsAngCustom').value = '7, 450'; $('nsAngStep').value = '15';
+      await runNesting(); out.push('imp:' + imported.length + '/' + imported.map(m => m.w.toFixed(0) + 'x' + m.h.toFixed(0)).join(',') + '/' + lastNest.items.length);
+      $('nsAngCustom').value = ''; $('nsAngStep').value = '0';
       await runNesting(); out.push('nest:' + (lastNest ? lastNest.items.length : 0));
       await runKerfTest(); out.push('kerf:' + (lastKerf ? lastKerf.items.length : 0));
       $('inInside').checked = true; $('boxType').value = 'closed'; renderFaceChecks(); await previewBox(); out.push('inside:' + Math.round(lastBox.panels[0].w)); $('inInside').checked = false;

@@ -151,10 +151,20 @@
           <p class="hint">زوايا التدوير المسموحة:</p>
           <div class="chips">
             <label class="chip"><input class="angchk" type="checkbox" value="0" checked> 0°</label>
+            <label class="chip"><input class="angchk" type="checkbox" value="5"> 5°</label>
+            <label class="chip"><input class="angchk" type="checkbox" value="10"> 10°</label>
+            <label class="chip"><input class="angchk" type="checkbox" value="15"> 15°</label>
+            <label class="chip"><input class="angchk" type="checkbox" value="20"> 20°</label>
+            <label class="chip"><input class="angchk" type="checkbox" value="30"> 30°</label>
+            <label class="chip"><input class="angchk" type="checkbox" value="45"> 45°</label>
+            <label class="chip"><input class="angchk" type="checkbox" value="60"> 60°</label>
             <label class="chip"><input class="angchk" type="checkbox" value="90" checked> 90°</label>
+            <label class="chip"><input class="angchk" type="checkbox" value="135"> 135°</label>
             <label class="chip"><input class="angchk" type="checkbox" value="180"> 180°</label>
             <label class="chip"><input class="angchk" type="checkbox" value="270"> 270°</label>
           </div>
+          <label>زوايا تانية (بفاصلة، مثلاً 7,12,33)<input id="nsAngCustom" type="text" placeholder="7,12,33" dir="ltr"></label>
+          <label>أو كل زاوية بخطوة (درجة)<input id="nsAngStep" type="number" min="0" step="1" value="0" title="0 = مش مستخدم"></label>
         </div>
       </div>
     </div>
@@ -162,6 +172,12 @@
       <h2>القطع (مستطيلات)</h2>
       <div id="pieceRows"></div>
       <button id="addPiece">+ قطعة</button>
+    </div>
+    <div class="card">
+      <h2>استيراد ملف (SVG / DXF)</h2>
+      <p class="hint">ارفع ملف التصميم اللى عايز تترتبه. بيتقرا بالمم، والقطعة بتتحط على اللوح بالعدد اللى تحدده وبأى زاوية من اللى فوق.</p>
+      <input id="impFile" type="file" accept=".svg,.dxf,image/svg+xml" multiple>
+      <div id="impRows"></div>
     </div>
     <div class="card">
       <h2>كلمات / أسماء</h2>
@@ -227,6 +243,7 @@
 <script src="js/text.js"></script>
 <script src="js/export.js"></script>
 <script src="js/nesting.js"></script>
+<script src="js/importer.js"></script>
 <script src="js/livinghinge.js"></script>
 <script src="js/presets.js"></script>
 <script src="js/app.js"></script>

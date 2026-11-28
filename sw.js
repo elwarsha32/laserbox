@@ -1,9 +1,9 @@
 /* sw.js - offline cache */
-const CACHE = 'laserbox-v3';
+const CACHE = 'laserbox-v4';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest',
   './css/style.css',
-  './js/geometry.js', './js/boxes.js', './js/view3d.js', './js/text.js', './js/export.js',
+  './js/geometry.js', './js/boxes.js', './js/view3d.js', './js/importer.js', './js/text.js', './js/export.js',
   './js/nesting.js', './js/livinghinge.js', './js/presets.js', './js/app.js',
   './vendor/hb.js', './vendor/hbjs.js', './vendor/hb.wasm',
   './fonts/Amiri.ttf', './fonts/Cairo.ttf',

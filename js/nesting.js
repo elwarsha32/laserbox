@@ -78,7 +78,7 @@
     // expand quantities
     let queue = [];
     let seq = 0;
-    for (const p of pieces) for (let i = 0; i < (p.qty || 1); i++) queue.push({ id: p.id + '#' + i, base: p.id, w: p.w, h: p.h, seq: seq++ });
+    for (const p of pieces) for (let i = 0; i < (p.qty || 1); i++) queue.push({ id: p.id + '#' + i, base: p.id, w: p.w, h: p.h, pts: p.pts, seq: seq++ });
     // big pieces first
     queue.sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.w * b.h - a.w * a.h);
 
@@ -90,8 +90,14 @@
       for (const q of queue) {
         for (const a of angles) {
           const rad = a * Math.PI / 180;
-          const rw = Math.abs(q.w * Math.cos(rad)) + Math.abs(q.h * Math.sin(rad));
-          const rh = Math.abs(q.w * Math.sin(rad)) + Math.abs(q.h * Math.cos(rad));
+          let rw = Math.abs(q.w * Math.cos(rad)) + Math.abs(q.h * Math.sin(rad));
+          let rh = Math.abs(q.w * Math.sin(rad)) + Math.abs(q.h * Math.cos(rad));
+          if (q.pts) {
+            const c = Math.cos(rad), s = Math.sin(rad), cx = q.w / 2, cy = q.h / 2;
+            let a0 = 1e18, b0 = 1e18, a1 = -1e18, b1 = -1e18;
+            for (const pt of q.pts) { const dx = pt[0] - cx, dy = pt[1] - cy, X = dx * c - dy * s, Y = dx * s + dy * c; a0 = Math.min(a0, X); a1 = Math.max(a1, X); b0 = Math.min(b0, Y); b1 = Math.max(b1, Y); }
+            rw = a1 - a0; rh = b1 - b0;
+          }
           inflated.push({ id: q.id, base: q.base, w: rw + spacing, h: rh + spacing, ow: q.w, oh: q.h, angle: a, seq: q.seq });
         }
       }
