@@ -289,7 +289,7 @@
         imported.push(im);
         const row = document.createElement('div');
         row.className = 'improw nestrow';
-        row.innerHTML = '<span dir="ltr">' + f.name.replace(/[<>&]/g, '') + ' (' + im.w.toFixed(1) + '×' + im.h.toFixed(1) + ' مم)</span> × <input class="impq" type="number" value="1" min="0"> <select class="impl"><option value="cut">قص</option><option value="engrave">نقش</option></select> <button class="delbtn">✕</button>';
+        row.innerHTML = '<span dir="ltr">' + f.name.replace(/[<>&]/g, '') + ' (' + im.w.toFixed(1) + '×' + im.h.toFixed(1) + ' مم)</span> <small class="hint">' + im.unitNote + (im.warnings.length ? ' ⚠ ' + im.warnings.join('، ') : '') + '</small> × <input class="impq" type="number" value="1" min="0"> <select class="impl"><option value="cut">قص</option><option value="engrave">نقش</option></select> <button class="delbtn">✕</button>';
         row.querySelector('.delbtn').onclick = () => { const k = Array.from($('impRows').children).indexOf(row); imported.splice(k, 1); row.remove(); };
         $('impRows').appendChild(row);
       } catch (e) { alert('مقدرتش أقرا ' + f.name + ': ' + e.message); }
@@ -474,6 +474,10 @@
       previewHinge(); out.push('hinge:' + (lastHinge ? 'ok' : 'no'));
       const svgT = '<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50"><path d="M10 10 h30 a10 10 0 0 1 10 10 v20 h-50 z"/><circle cx="70" cy="25" r="10"/></svg>';
       const dxfT = '0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n90\n4\n70\n1\n10\n0\n20\n0\n10\n40\n20\n0\n10\n40\n20\n20\n10\n0\n20\n20\n0\nENDSEC\n0\nEOF\n';
+      const evil = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10" onload="window.__pwn=1"><script>window.__pwn=1</script><image href="x" onerror="window.__pwn=1"/><rect width="10" height="10" transform="rotate(45 5 5)"/></svg>';
+      const evilR = window.Importer.parse(evil, 'e.svg'); out.push('evil:' + (window.__pwn ? 'PWNED' : 'safe') + '/' + evilR.w.toFixed(2) + 'x' + evilR.h.toFixed(2) + '/' + evilR.warnings.join('|'));
+      const bul = window.Importer.parse('0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n1\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n90\n2\n70\n1\n10\n0\n20\n0\n42\n1\n10\n1\n20\n0\n0\nSPLINE\n0\nENDSEC\n0\nEOF\n', 'b.dxf');
+      out.push('dxf:' + bul.w.toFixed(2) + 'x' + bul.h.toFixed(2) + '/' + bul.warnings.join('|'));
       await importFiles([{ name: 't.svg', text: async () => svgT }, { name: 't.dxf', text: async () => dxfT }]);
       $('impRows').querySelectorAll('.impq').forEach(q => q.value = 3);
       $('nsAngCustom').value = '7, 450'; $('nsAngStep').value = '15';
