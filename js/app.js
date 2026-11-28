@@ -278,5 +278,19 @@
     // warm up HarfBuzz in background
     window.TextKit.ready().then(() => window.TextKit.getFont('amiri'));
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+    if (location.search.indexOf('selftest') >= 0) {
+      (async () => {
+        const out = [];
+        try {
+          await previewBox(); out.push('box:' + (lastBox ? lastBox.items.length : 0));
+          const svg1 = window.ExportKit.svg(lastBox.items, { pad: 2 });
+          const dxf1 = window.ExportKit.dxf(lastBox.items);
+          out.push('svg:' + svg1.length, 'dxf:' + dxf1.length);
+          previewHinge(); out.push('hinge:' + (lastHinge ? 'ok' : 'no'));
+          await runNesting(); out.push('nest:' + (lastNest ? lastNest.items.length : 0));
+          document.title = 'SELFTEST-OK ' + out.join(' ');
+        } catch (e) { document.title = 'SELFTEST-FAIL ' + e.message; }
+      })();
+    }
   });
 })();
