@@ -1,0 +1,16 @@
+{
+  "name": "مولّد البوكسات — ورشة الليزر",
+  "short_name": "بوكس ليزر",
+  "description": "تصميم بوكسات الليزر بكل الأنواع، نقش الأسماء، مفصلة حية، وترتيب القطع على اللوح",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f4f1",
+  "theme_color": "#14532d",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

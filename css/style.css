@@ -1,0 +1,49 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0; font-family: Tahoma, Arial, sans-serif; background: #f3f4f1; color: #1a1a1a;
+  padding-bottom: 40px;
+}
+header { background: #14532d; color: #fff; padding: 14px 16px 10px; }
+header h1 { margin: 0; font-size: 20px; }
+header .sub { margin: 4px 0 0; font-size: 12px; opacity: .85; }
+.tabs { display: flex; background: #0f3d22; }
+.tabbtn {
+  flex: 1; padding: 11px 4px; border: 0; background: transparent; color: #d9e8dd;
+  font-size: 14px; font-weight: bold; cursor: pointer; border-bottom: 3px solid transparent;
+}
+.tabbtn.active { color: #fff; border-bottom-color: #86efac; background: #14532d; }
+main { max-width: 760px; margin: 0 auto; padding: 10px; }
+.card { background: #fff; border-radius: 10px; padding: 12px 14px; margin: 10px 0; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.card h2 { font-size: 15px; margin: 2px 0 10px; color: #14532d; }
+label { display: block; font-size: 13px; margin: 8px 0 2px; }
+input[type=number], input[type=text], select {
+  width: 100%; padding: 8px; font-size: 15px; border: 1px solid #c9cfc9; border-radius: 7px;
+  margin-top: 3px; background: #fbfdfb;
+}
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 4px 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.chip {
+  display: inline-flex; align-items: center; gap: 5px; background: #eef4ef; border: 1px solid #cfe0d3;
+  border-radius: 20px; padding: 6px 12px; font-size: 13px; margin: 0; cursor: pointer;
+}
+.chip input { width: auto; margin: 0; }
+.hint { font-size: 12px; color: #666; margin: 6px 0 2px; }
+.actions { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
+button {
+  padding: 11px 18px; font-size: 15px; border-radius: 8px; border: 1px solid #14532d;
+  background: #fff; color: #14532d; cursor: pointer; font-weight: bold;
+}
+button.primary { background: #14532d; color: #fff; }
+button:active { opacity: .8; }
+button:disabled { opacity: .5; }
+.presetrow { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
+.presetrow select { flex: 1; margin: 0; }
+.presetrow button { padding: 8px 10px; font-size: 13px; }
+.nestrow, .nesttextrow { display: flex; gap: 6px; align-items: center; margin: 6px 0; font-size: 14px; }
+.nestrow input, .nesttextrow input { margin: 0; }
+.delbtn { padding: 6px 10px; font-size: 13px; border-color: #b91c1c; color: #b91c1c; }
+.partchip { background: #eef4ef; border-radius: 14px; padding: 4px 10px; font-size: 12px; }
+.partchip.warn { background: #fde8e8; color: #b91c1c; }
+.preview { overflow: auto; background: #f8faf8; border: 1px dashed #c9cfc9; border-radius: 8px; min-height: 120px; }
+.preview svg { max-width: 100%; height: auto; display: block; }
+footer { text-align: center; font-size: 12px; color: #777; margin-top: 16px; }
