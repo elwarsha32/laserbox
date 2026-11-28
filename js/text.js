@@ -5,8 +5,22 @@
   let hbPromise = null;
   const fontCache = {}; // name -> {font, face, blob, upem}
 
+  function b64ToBuf(b64) {
+    const bin = atob(b64);
+    const buf = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    return buf.buffer;
+  }
+  function embedded(name) {
+    return (window.EMBEDDED_ASSETS && window.EMBEDDED_ASSETS[name]) ? b64ToBuf(window.EMBEDDED_ASSETS[name]) : null;
+  }
   T.ready = function (moduleArg) {
-    if (!hbPromise) hbPromise = createHarfBuzz(moduleArg || {}).then(inst => hbjs(inst));
+    if (!hbPromise) {
+      const arg = moduleArg || {};
+      const emb = embedded('vendor/hb.wasm');
+      if (emb) arg.wasmBinary = emb;
+      hbPromise = createHarfBuzz(arg).then(inst => hbjs(inst));
+    }
     return hbPromise;
   };
 
@@ -19,7 +33,7 @@
     const hb = await T.ready();
     if (!fontCache[name]) {
       const def = T.FONTS[name];
-      const buf = await fetch(def.url).then(r => r.arrayBuffer());
+      const buf = embedded(def.url) || await fetch(def.url).then(r => r.arrayBuffer());
       const blob = hb.createBlob(buf);
       const face = hb.createFace(blob, 0);
       const font = hb.createFont(face);

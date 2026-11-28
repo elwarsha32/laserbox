@@ -276,12 +276,13 @@
     $('exportNestDxf').onclick = () => exportNest('dxf');
     document.querySelectorAll('.tabbtn').forEach(b => b.onclick = () => switchSection(b.dataset.sec));
     // warm up HarfBuzz in background
-    window.TextKit.ready().then(() => window.TextKit.getFont('amiri'));
+    window.TextKit.ready().then(() => window.TextKit.getFont('amiri')).catch(() => {});
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
     if (location.search.indexOf('selftest') >= 0) {
       (async () => {
         const out = [];
         try {
+          if (location.search.indexOf('withtext') >= 0) { document.getElementById('inText').value = 'ورشة زيدان'; }
           await previewBox(); out.push('box:' + (lastBox ? lastBox.items.length : 0));
           const svg1 = window.ExportKit.svg(lastBox.items, { pad: 2 });
           const dxf1 = window.ExportKit.dxf(lastBox.items);
