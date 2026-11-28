@@ -6,11 +6,21 @@
   // type: 'male' (tabs out) | 'female' (notches in) | 'flat'.
   // Male tabs are drawn kerf wider, female notches kerf narrower, so the
   // laser's beam width brings both back to nominal (snug fit).
-  G.edge = function (len, type, t, kerf, targetTab) {
+  // manual finger-joint override (0 = auto). Set before building.
+  G.tab = { w: 0, n: 0 };
+  G.setTab = function (w, n) { G.tab.w = +w || 0; G.tab.n = Math.round(+n) || 0; };
+
+  G.edge = function (len, type, t, kerf, targetTab, count) {
     if (type === 'flat') return [[0, 0], [len, 0]];
-    const target = targetTab || Math.max(3 * t, 6);
-    let n = Math.max(1, Math.round(len / target));
-    if (n % 2 === 0) n += 1; // odd: both end divisions match
+    const target = targetTab || G.tab.w || Math.max(3 * t, 6);
+    let n;
+    const want = count || G.tab.n;
+    if (want > 0) {
+      n = Math.max(1, Math.round(want));
+    } else {
+      n = Math.max(1, Math.round(len / target));
+      if (n % 2 === 0) n += 1; // odd: both end divisions match
+    }
     const d = len / n, k = (kerf || 0) / 2;
     const pts = [[0, 0]];
     for (let i = 0; i < n; i++) {
@@ -38,13 +48,24 @@
     return out;
   };
 
+  // drop repeated points (and a repeated closing point) so cut files stay clean
+  G.clean = function (pts) {
+    const out = [];
+    for (const p of pts) {
+      const q = out[out.length - 1];
+      if (!q || Math.hypot(q[0] - p[0], q[1] - p[1]) > 1e-9) out.push([p[0], p[1]]);
+    }
+    while (out.length > 1 && Math.hypot(out[0][0] - out[out.length - 1][0], out[0][1] - out[out.length - 1][1]) < 1e-9) out.pop();
+    return out;
+  };
+
   // Closed panel polygon. edges = [top,right,bottom,left] types.
-  G.panel = function (w, h, edges, t, kerf, targetTab) {
+  G.panel = function (w, h, edges, t, kerf, targetTab, count) {
     const seqs = [
-      G.edge(w, edges[0], t, kerf, targetTab),
-      G.edge(h, edges[1], t, kerf, targetTab),
-      G.edge(w, edges[2], t, kerf, targetTab),
-      G.edge(h, edges[3], t, kerf, targetTab),
+      G.edge(w, edges[0], t, kerf, targetTab, count),
+      G.edge(h, edges[1], t, kerf, targetTab, count),
+      G.edge(w, edges[2], t, kerf, targetTab, count),
+      G.edge(h, edges[3], t, kerf, targetTab, count),
     ];
     const xf = [
       p => [p[0], -p[1]],
@@ -57,7 +78,7 @@
       const s = seqs[e].map(xf[e]);
       for (let i = (e === 0 ? 0 : 1); i < s.length; i++) pts.push(s[i]);
     }
-    return pts;
+    return G.clean(pts);
   };
 
   G.bbox = function (polys) {

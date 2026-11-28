@@ -26,12 +26,7 @@
   <section id="sec-box" class="section">
     <div class="card">
       <label>نوع البوكس
-        <select id="boxType">
-          <option value="closed">صندوق مغلق (6 أوجه)</option>
-          <option value="open">صندوق مفتوح من فوق (5 أوجه)</option>
-          <option value="lid">صندوق بغطاء منفصل</option>
-          <option value="slide">صندوق بغطاء منزلق</option>
-        </select>
+        <select id="boxType"></select>
       </label>
       <div class="grid3">
         <label>الطول (مم)<input id="inL" type="number" value="150" min="1"></label>
@@ -44,8 +39,16 @@
         <label>المسافة بين القطع (مم)<input id="inSpacing" type="number" value="3" min="0" step="0.5"></label>
       </div>
       <div class="grid3">
+        <label>عرض السن (مم) — 0 = تلقائي<input id="inTabW" type="number" value="0" min="0" step="0.5"></label>
+        <label>عدد الأسنان — 0 = تلقائي<input id="inTabN" type="number" value="0" min="0" step="1"></label>
+        <label class="chip" style="align-self:end">التلقائي بيتحسب من الطول والسماكة</label>
+      </div>
+      <div class="grid3">
         <label id="inLidDepthRow" style="display:none">عمق الغطاء (مم)<input id="inLidDepth" type="number" value="20" min="5"></label>
         <label id="inGapRow" style="display:none">لعب الغطاء المنزلق (مم)<input id="inGap" type="number" value="0.5" min="0" step="0.1"></label>
+        <label id="inHingeRow" style="display:none">عرض المفصلة الحية (مم)<input id="inHinge" type="number" value="12" min="8" step="1"></label>
+        <label id="inDivRow" style="display:none">عدد الفواصل<input id="inDividers" type="number" value="2" min="1" max="4" step="1"></label>
+        <label id="inWallRow" style="display:none">سماكة الحيطة (مم)<input id="inWall" type="number" value="4" min="1.5" step="0.5"></label>
       </div>
     </div>
 
@@ -163,8 +166,16 @@
 
   <section class="card previewcard">
     <h2>المعاينة</h2>
+    <div class="previewtools">
+      <button class="vbtn active" data-view="flat">ملف القص (مسطح)</button>
+      <button class="vbtn" data-view="3d">3D مجمّع</button>
+      <button id="spinBtn" class="vbtn">دوران تلقائي</button>
+      <button id="resetView" class="vbtn">ضبط الزاوية</button>
+    </div>
     <div id="partsList" class="chips"></div>
     <div id="preview" class="preview"></div>
+    <canvas id="c3d" class="c3d" style="display:none"></canvas>
+    <p class="hint">اسحب بصباعك أو بالماوس للف والدوران، وبالعجلة أو بإصبعين للتقريب.</p>
   </section>
 </main>
 
@@ -174,6 +185,7 @@
 <script src="vendor/hbjs.js"></script>
 <script src="js/geometry.js"></script>
 <script src="js/boxes.js"></script>
+<script src="js/view3d.js"></script>
 <script src="js/text.js"></script>
 <script src="js/export.js"></script>
 <script src="js/nesting.js"></script>

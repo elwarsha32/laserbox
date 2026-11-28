@@ -6,7 +6,11 @@
   const FACE_LABELS = {
     top: 'الغطاء (أعلى)', bottom: 'القاع', front: 'الأمامي', back: 'الخلفي',
     left: 'الشمال', right: 'اليمين', lidTop: 'الغطاء المنفصل', lidSlide: 'الغطاء المنزلق',
+    lid: 'الغطاء', tFront: 'واجهة الدرج', base: 'القاعدة',
+    p1: 'وجه أمامي', p2: 'وجه خلفي', p3: 'وجه شمال', p4: 'وجه يمين',
   };
+
+  let view3d = null, viewMode = 'flat';
 
   // ---------- BOX SECTION ----------
   function boxInputs() {
@@ -14,7 +18,9 @@
       type: $('boxType').value,
       L: num('inL'), W: num('inW'), H: num('inH'),
       t: num('inT'), kerf: num('inKerf'),
+      tabW: num('inTabW'), tabN: num('inTabN'),
       lidDepth: num('inLidDepth'), gap: num('inGap'),
+      hinge: num('inHinge'), dividers: num('inDividers'), wall: num('inWall'),
       text: $('inText').value.trim(),
       font: $('inFont').value,
       textSize: num('inTextSize'),
@@ -25,41 +31,80 @@
     };
   }
 
+  function fillTypeSelect() {
+    const sel = $('boxType');
+    sel.innerHTML = '';
+    for (const [k, t] of Object.entries(window.BoxTypes)) {
+      if (k[0] === '_') continue;
+      const op = document.createElement('option');
+      op.value = k; op.textContent = t.label;
+      sel.appendChild(op);
+    }
+    if (!sel.value) sel.value = 'closed';
+  }
+
   function renderFaceChecks() {
     const type = window.BoxTypes[$('boxType').value];
+    const ui = type.ui || {};
     const box = $('faceChecks');
     box.innerHTML = '';
     for (const f of type.faces) {
-      const id = 'face_' + f;
       const lab = document.createElement('label');
       lab.className = 'chip';
-      lab.innerHTML = '<input type="checkbox" id="' + id + '" value="' + f + '"' + (f === type.faces[0] ? ' checked' : '') + '> ' + (FACE_LABELS[f] || f);
+      lab.innerHTML = '<input type="checkbox" id="face_' + f + '" value="' + f + '"' + (f === type.faces[0] ? ' checked' : '') + '> ' + (FACE_LABELS[f] || f);
       box.appendChild(lab);
     }
-    $('inLidDepthRow').style.display = $('boxType').value === 'lid' ? '' : 'none';
-    $('inGapRow').style.display = $('boxType').value === 'slide' ? '' : 'none';
+    $('inLidDepthRow').style.display = ui.lidDepth ? '' : 'none';
+    $('inGapRow').style.display = ui.gap ? '' : 'none';
+    $('inHingeRow').style.display = ui.hinge ? '' : 'none';
+    $('inDivRow').style.display = ui.dividers ? '' : 'none';
+    $('inWallRow').style.display = ui.wall ? '' : 'none';
+  }
+
+  function panelBox(p) {
+    if (p.textBox) return p.textBox;
+    let x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18;
+    for (const l of p.loops) for (const q of l) {
+      if (q[0] < x0) x0 = q[0]; if (q[1] < y0) y0 = q[1];
+      if (q[0] > x1) x1 = q[0]; if (q[1] > y1) y1 = q[1];
+    }
+    return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+  }
+
+  function buildScene(type, o, textByPanel) {
+    let parts = [];
+    try { parts = type.assemble ? (type.assemble(o) || []) : []; } catch (e) { parts = []; }
+    for (const k in textByPanel) {
+      const cands = parts.filter(p => p.key === k);
+      if (!cands.length) continue;
+      const host = cands.find(p => p.textHost) || cands[0];
+      const s = host.textSign || 1;
+      host.text = textByPanel[k].map(l => l.map(q => [q[0], q[1] * s]));
+    }
+    return { parts };
   }
 
   async function buildBoxItems(o) {
-    const panels = window.BoxTypes[o.type].build(o);
-    // optional text per face
+    const type = window.BoxTypes[o.type];
+    const panels = type.build(o);
     let textShape = null;
-    if (o.text && o.textSize > 0) {
-      textShape = await window.TextKit.shape(o.text, o.font, o.textSize);
-    }
+    if (o.text && o.textSize > 0) textShape = await window.TextKit.shape(o.text, o.font, o.textSize);
     const chosen = Array.from(document.querySelectorAll('#faceChecks input:checked')).map(c => c.value);
+    const textByPanel = {};
     const parts = [];
     for (const p of panels) {
       const cut = { loops: p.loops.concat(p.slots || []), layer: 'cut', panel: p };
       const items = [cut];
+      if (p.lines && p.lines.length) items.push({ loops: p.lines, layer: 'cut', open: true, panel: p });
       if (textShape && chosen.includes(p.key)) {
-        const tx = (p.w - textShape.w) / 2, ty = (p.h - textShape.h) / 2;
+        const bx = panelBox(p);
+        const tx = bx.x + (bx.w - textShape.w) / 2, ty = bx.y + (bx.h - textShape.h) / 2;
         const loops = textShape.loops.map(l => l.map(q => [q[0] + tx, q[1] + ty]));
         items.push({ loops, layer: o.textMode === 'cut' ? 'cut' : 'engrave', panel: p });
+        textByPanel[p.key] = loops;
       }
       parts.push({ panel: p, items });
     }
-    // layout
     const placed = [];
     if (o.sheetOn && o.sheetW > 0 && o.sheetH > 0) {
       const pieces = parts.map((pt, i) => {
@@ -73,7 +118,7 @@
       }
       for (const u of res.unplaced) {
         const i = parseInt(u.id.split('#')[0].slice(1));
-        placed.push({ part: parts[i], x: 0, y: 0 }); // fallback below
+        placed.push({ part: parts[i], x: 0, y: 0 });
       }
       window._lastUnplaced = res.unplaced.length;
     } else {
@@ -87,28 +132,50 @@
       }
       window._lastUnplaced = 0;
     }
-    // apply placements (shift loops so panel local coords land at x,y)
     const items = [];
     for (const pl of placed) {
       const b = window.BoxGeo.bbox(pl.part.items.map(it => ({ pts: it.loops.flat() })));
       const ox = pl.x - b.x0, oy = pl.y - b.y0;
       for (const it of pl.part.items) {
-        items.push({ loops: it.loops.map(l => l.map(q => [q[0] + ox, q[1] + oy])), layer: it.layer });
+        items.push({ loops: it.loops.map(l => l.map(q => [q[0] + ox, q[1] + oy])), layer: it.layer, open: it.open });
       }
     }
-    return { items, panels: parts.map(p => p.panel), sheet: o.sheetOn ? { w: o.sheetW, h: o.sheetH } : null };
+    return {
+      items,
+      panels: parts.map(p => p.panel),
+      sheet: o.sheetOn ? { w: o.sheetW, h: o.sheetH } : null,
+      scene: buildScene(type, o, textByPanel)
+    };
   }
 
   let lastBox = null;
+
+  function showView(mode) {
+    viewMode = mode;
+    const flat = $('preview'), c = $('c3d');
+    flat.style.display = mode === 'flat' ? '' : 'none';
+    c.style.display = mode === '3d' ? '' : 'none';
+    document.querySelectorAll('.vbtn').forEach(b => b.classList.toggle('active', b.dataset.view === mode));
+    if (mode === '3d' && lastBox && lastBox.scene.parts.length) {
+      if (!view3d) view3d = window.View3D.create(c);
+      view3d.setScene(lastBox.scene);
+      view3d.drawNow();
+    } else if (mode === 'flat' && lastBox) {
+      $('preview').innerHTML = window.ExportKit.svg(lastBox.items, { sheet: lastBox.sheet, pad: 5 });
+    }
+  }
+
   async function previewBox() {
     const o = boxInputs();
     if (o.L <= 0 || o.W <= 0 || o.t <= 0) { alert('دخل الأبعاد وسماكة الخامة الأول'); return; }
-    if (o.text && o.textSize > 0) $('previewBoxBtn').disabled = true;
+    $('previewBoxBtn').disabled = true;
     const r = await buildBoxItems(o);
     lastBox = r;
-    const svg = window.ExportKit.svg(r.items, { sheet: r.sheet, pad: 5 });
-    $('preview').innerHTML = svg;
-    $('partsList').innerHTML = r.panels.map(p => '<span class="partchip">' + p.name + ' (' + Math.round(p.w) + '×' + Math.round(p.h) + ')</span>').join(' ');
+    $('partsList').innerHTML = r.panels.map(p => '<span class="partchip">' + p.name + ' (' + Math.round(p.w) + '×' + Math.round(p.h) + ')</span>').join(' ') +
+      '<span class="partchip">قطع: ' + r.panels.length + '</span>';
+    $('preview').innerHTML = window.ExportKit.svg(r.items, { sheet: r.sheet, pad: 5 });
+    if (view3d) view3d.setScene(r.scene);
+    showView(viewMode);
     $('previewBoxBtn').disabled = false;
     if (window._lastUnplaced) alert('في ' + window._lastUnplaced + ' قطعة مالهاش مكان على اللوح — كبّر اللوح أو صغّر المقاسات');
   }
@@ -139,10 +206,15 @@
     if (!n) return;
     const d = window.Presets.load(n);
     if (!d) return;
-    $('boxType').value = d.type; renderFaceChecks();
+    if (window.BoxTypes[d.type]) $('boxType').value = d.type;
+    renderFaceChecks();
     $('inL').value = d.L; $('inW').value = d.W; $('inH').value = d.H;
     $('inT').value = d.t; $('inKerf').value = d.kerf;
+    $('inTabW').value = d.tabW || 0; $('inTabN').value = d.tabN || 0;
     $('inLidDepth').value = d.lidDepth; $('inGap').value = d.gap;
+    if (d.hinge != null) $('inHinge').value = d.hinge;
+    if (d.dividers != null) $('inDividers').value = d.dividers;
+    if (d.wall != null) $('inWall').value = d.wall;
     $('inText').value = d.text; $('inFont').value = d.font;
     $('inTextSize').value = d.textSize; $('inTextMode').value = d.textMode;
     $('sheetOn').checked = d.sheetOn; $('sheetW').value = d.sheetW; $('sheetH').value = d.sheetH;
@@ -164,6 +236,7 @@
     lastHinge = items;
     $('preview').innerHTML = window.ExportKit.svg(items, { pad: 5 });
     $('partsList').innerHTML = '<span class="partchip">خطوط قص: ' + lines.length + '</span>';
+    showView('flat');
   }
   function exportHinge(kind) {
     if (!lastHinge) return;
@@ -222,7 +295,6 @@
         used += pl.w * pl.h;
         const rad = (pl.angle || 0) * Math.PI / 180;
         const cos = Math.cos(rad), sin = Math.sin(rad);
-        // rotate around own bbox center, then translate to bounding rect origin at (pl.x, pl.y)
         const cx = pl.w / 2, cy = pl.h / 2;
         const rot = loops.map(l => l.map(q => {
           const dx = q[0] - cx, dy = q[1] - cy;
@@ -237,6 +309,7 @@
     const eff = (100 * used / (sheet.w * sheet.h)).toFixed(1);
     $('partsList').innerHTML = '<span class="partchip">ألواح: ' + res.sheets.length + '</span> <span class="partchip">استغلال: ' + eff + '%</span>' +
       (res.unplaced.length ? ' <span class="partchip warn">مفيش مكان لـ ' + res.unplaced.length + ' قطعة</span>' : '');
+    showView('flat');
   }
   function exportNest(kind) {
     if (!lastNest) return;
@@ -252,9 +325,12 @@
     document.querySelectorAll('.tabbtn').forEach(b => b.classList.toggle('active', b.dataset.sec === name));
     $('preview').innerHTML = ''; $('partsList').innerHTML = '';
     lastBox = lastHinge = lastNest = null;
+    if (view3d) view3d.setScene({ parts: [] });
+    showView('flat');
   }
 
   window.addEventListener('DOMContentLoaded', () => {
+    fillTypeSelect();
     renderFaceChecks();
     refreshPresets();
     addPieceRow(200, 100, 2); addPieceRow(100, 80, 4);
@@ -263,6 +339,15 @@
     $('previewBoxBtn').onclick = () => previewBox().catch(e => alert('حصلت مشكلة: ' + e.message));
     $('exportBoxSvg').onclick = () => exportBox('svg');
     $('exportBoxDxf').onclick = () => exportBox('dxf');
+    document.querySelectorAll('.vbtn').forEach(b => {
+      if (b.dataset.view) b.onclick = () => showView(b.dataset.view);
+    });
+    $('spinBtn').onclick = () => {
+      if (!view3d) view3d = window.View3D.create($('c3d'));
+      view3d.setSpin(!view3d.isSpin());
+      $('spinBtn').classList.toggle('active', view3d.isSpin());
+    };
+    $('resetView').onclick = () => { if (view3d) view3d.resetView(); };
     $('presetSave').onclick = presetSave;
     $('presetLoad').onclick = presetLoad;
     $('presetDelete').onclick = presetDelete;
@@ -275,23 +360,41 @@
     $('exportNestSvg').onclick = () => exportNest('svg');
     $('exportNestDxf').onclick = () => exportNest('dxf');
     document.querySelectorAll('.tabbtn').forEach(b => b.onclick = () => switchSection(b.dataset.sec));
-    // warm up HarfBuzz in background
     window.TextKit.ready().then(() => window.TextKit.getFont('amiri')).catch(() => {});
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-    if (location.search.indexOf('selftest') >= 0) {
-      (async () => {
-        const out = [];
-        try {
-          if (location.search.indexOf('withtext') >= 0) { document.getElementById('inText').value = 'ورشة زيدان'; }
-          await previewBox(); out.push('box:' + (lastBox ? lastBox.items.length : 0));
-          const svg1 = window.ExportKit.svg(lastBox.items, { pad: 2 });
-          const dxf1 = window.ExportKit.dxf(lastBox.items);
-          out.push('svg:' + svg1.length, 'dxf:' + dxf1.length);
-          previewHinge(); out.push('hinge:' + (lastHinge ? 'ok' : 'no'));
-          await runNesting(); out.push('nest:' + (lastNest ? lastNest.items.length : 0));
-          document.title = 'SELFTEST-OK ' + out.join(' ');
-        } catch (e) { document.title = 'SELFTEST-FAIL ' + e.message; }
-      })();
+    if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(() => {});
+    const mt = /[?&]type=(\w+)/.exec(location.search);
+    if (mt && window.BoxTypes[mt[1]]) {
+      $('boxType').value = mt[1]; renderFaceChecks();
+      if (location.search.indexOf('withtext') >= 0) $('inText').value = 'ورشة زيدان';
+      previewBox().then(() => { if (location.search.indexOf('v=3d') >= 0) showView('3d'); });
     }
+    if (location.search.indexOf('selftest') >= 0) runSelftest();
   });
+
+  async function runSelftest() {
+    const out = [], report = { types: {} };
+    try {
+      if (location.search.indexOf('withtext') >= 0) $('inText').value = 'ورشة زيدان';
+      const keys = Object.keys(window.BoxTypes).filter(k => k[0] !== '_');
+      for (const k of keys) {
+        $('boxType').value = k;
+        renderFaceChecks();
+        await previewBox();
+        const svg = window.ExportKit.svg(lastBox.items, { pad: 2 });
+        const dxf = window.ExportKit.dxf(lastBox.items);
+        const faces = window.View3D.buildFaces(lastBox.scene);
+        let pts = 0;
+        for (const it of lastBox.items) for (const l of it.loops) pts += l.length;
+        report.types[k] = { panels: lastBox.panels.length, parts: lastBox.scene.parts.length, faces: faces.length, pts, svg: svg.length, dxf: dxf.length };
+        out.push(k + ':' + lastBox.panels.length + '/' + faces.length);
+      }
+      previewHinge(); out.push('hinge:' + (lastHinge ? 'ok' : 'no'));
+      await runNesting(); out.push('nest:' + (lastNest ? lastNest.items.length : 0));
+      window.__selftest = report;
+      document.title = 'SELFTEST-OK ' + out.join(' ');
+    } catch (e) {
+      document.title = 'SELFTEST-FAIL ' + e.message;
+      window.__selftest = { error: e.message, report };
+    }
+  }
 })();

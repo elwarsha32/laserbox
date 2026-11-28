@@ -58,6 +58,12 @@ button:disabled { opacity: .5; }
 .preview svg { max-width: 100%; height: auto; display: block; }
 footer { text-align: center; font-size: 12px; color: #777; margin-top: 16px; }
 
+.previewtools { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px; }
+.vbtn { background:#f1f5f0; color:#14532d; border:1px solid #cfe0cd; border-radius:8px; padding:6px 10px; font-size:13px; }
+.vbtn.active { background:#14532d; color:#fff; border-color:#14532d; }
+.c3d { width:100%; height:340px; display:block; border-radius:12px; background:linear-gradient(#f7f4ee,#e9e2d5); touch-action:none; cursor:grab; }
+.c3d:active { cursor:grabbing; }
+
 </style>
 </head>
 <body>
@@ -76,12 +82,7 @@ footer { text-align: center; font-size: 12px; color: #777; margin-top: 16px; }
   <section id="sec-box" class="section">
     <div class="card">
       <label>نوع البوكس
-        <select id="boxType">
-          <option value="closed">صندوق مغلق (6 أوجه)</option>
-          <option value="open">صندوق مفتوح من فوق (5 أوجه)</option>
-          <option value="lid">صندوق بغطاء منفصل</option>
-          <option value="slide">صندوق بغطاء منزلق</option>
-        </select>
+        <select id="boxType"></select>
       </label>
       <div class="grid3">
         <label>الطول (مم)<input id="inL" type="number" value="150" min="1"></label>
@@ -94,8 +95,16 @@ footer { text-align: center; font-size: 12px; color: #777; margin-top: 16px; }
         <label>المسافة بين القطع (مم)<input id="inSpacing" type="number" value="3" min="0" step="0.5"></label>
       </div>
       <div class="grid3">
+        <label>عرض السن (مم) — 0 = تلقائي<input id="inTabW" type="number" value="0" min="0" step="0.5"></label>
+        <label>عدد الأسنان — 0 = تلقائي<input id="inTabN" type="number" value="0" min="0" step="1"></label>
+        <label class="chip" style="align-self:end">التلقائي بيتحسب من الطول والسماكة</label>
+      </div>
+      <div class="grid3">
         <label id="inLidDepthRow" style="display:none">عمق الغطاء (مم)<input id="inLidDepth" type="number" value="20" min="5"></label>
         <label id="inGapRow" style="display:none">لعب الغطاء المنزلق (مم)<input id="inGap" type="number" value="0.5" min="0" step="0.1"></label>
+        <label id="inHingeRow" style="display:none">عرض المفصلة الحية (مم)<input id="inHinge" type="number" value="12" min="8" step="1"></label>
+        <label id="inDivRow" style="display:none">عدد الفواصل<input id="inDividers" type="number" value="2" min="1" max="4" step="1"></label>
+        <label id="inWallRow" style="display:none">سماكة الحيطة (مم)<input id="inWall" type="number" value="4" min="1.5" step="0.5"></label>
       </div>
     </div>
 
@@ -213,8 +222,16 @@ footer { text-align: center; font-size: 12px; color: #777; margin-top: 16px; }
 
   <section class="card previewcard">
     <h2>المعاينة</h2>
+    <div class="previewtools">
+      <button class="vbtn active" data-view="flat">ملف القص (مسطح)</button>
+      <button class="vbtn" data-view="3d">3D مجمّع</button>
+      <button id="spinBtn" class="vbtn">دوران تلقائي</button>
+      <button id="resetView" class="vbtn">ضبط الزاوية</button>
+    </div>
     <div id="partsList" class="chips"></div>
     <div id="preview" class="preview"></div>
+    <canvas id="c3d" class="c3d" style="display:none"></canvas>
+    <p class="hint">اسحب بصباعك أو بالماوس للف والدوران، وبالعجلة أو بإصبعين للتقريب.</p>
   </section>
 </main>
 
@@ -819,11 +836,21 @@ try {
   // type: 'male' (tabs out) | 'female' (notches in) | 'flat'.
   // Male tabs are drawn kerf wider, female notches kerf narrower, so the
   // laser's beam width brings both back to nominal (snug fit).
-  G.edge = function (len, type, t, kerf, targetTab) {
+  // manual finger-joint override (0 = auto). Set before building.
+  G.tab = { w: 0, n: 0 };
+  G.setTab = function (w, n) { G.tab.w = +w || 0; G.tab.n = Math.round(+n) || 0; };
+
+  G.edge = function (len, type, t, kerf, targetTab, count) {
     if (type === 'flat') return [[0, 0], [len, 0]];
-    const target = targetTab || Math.max(3 * t, 6);
-    let n = Math.max(1, Math.round(len / target));
-    if (n % 2 === 0) n += 1; // odd: both end divisions match
+    const target = targetTab || G.tab.w || Math.max(3 * t, 6);
+    let n;
+    const want = count || G.tab.n;
+    if (want > 0) {
+      n = Math.max(1, Math.round(want));
+    } else {
+      n = Math.max(1, Math.round(len / target));
+      if (n % 2 === 0) n += 1; // odd: both end divisions match
+    }
     const d = len / n, k = (kerf || 0) / 2;
     const pts = [[0, 0]];
     for (let i = 0; i < n; i++) {
@@ -851,13 +878,24 @@ try {
     return out;
   };
 
+  // drop repeated points (and a repeated closing point) so cut files stay clean
+  G.clean = function (pts) {
+    const out = [];
+    for (const p of pts) {
+      const q = out[out.length - 1];
+      if (!q || Math.hypot(q[0] - p[0], q[1] - p[1]) > 1e-9) out.push([p[0], p[1]]);
+    }
+    while (out.length > 1 && Math.hypot(out[0][0] - out[out.length - 1][0], out[0][1] - out[out.length - 1][1]) < 1e-9) out.pop();
+    return out;
+  };
+
   // Closed panel polygon. edges = [top,right,bottom,left] types.
-  G.panel = function (w, h, edges, t, kerf, targetTab) {
+  G.panel = function (w, h, edges, t, kerf, targetTab, count) {
     const seqs = [
-      G.edge(w, edges[0], t, kerf, targetTab),
-      G.edge(h, edges[1], t, kerf, targetTab),
-      G.edge(w, edges[2], t, kerf, targetTab),
-      G.edge(h, edges[3], t, kerf, targetTab),
+      G.edge(w, edges[0], t, kerf, targetTab, count),
+      G.edge(h, edges[1], t, kerf, targetTab, count),
+      G.edge(w, edges[2], t, kerf, targetTab, count),
+      G.edge(h, edges[3], t, kerf, targetTab, count),
     ];
     const xf = [
       p => [p[0], -p[1]],
@@ -870,7 +908,7 @@ try {
       const s = seqs[e].map(xf[e]);
       for (let i = (e === 0 ? 0 : 1); i < s.length; i++) pts.push(s[i]);
     }
-    return pts;
+    return G.clean(pts);
   };
 
   G.bbox = function (polys) {
@@ -891,14 +929,26 @@ try {
 </script>
 <script>
 /* boxes.js - box type builders. Global: BoxTypes
-   Each build(opts) returns panels: [{key, name, w, h, loops:[[pts] cut outlines], slots:[[pts] inner cuts]}]
-   opts: {L, W, H, t, kerf, lidDepth, gap} (mm). L=طول W=عرض H=ارتفاع, outer dims. */
+   Each type:
+     label    - Arabic name for the UI
+     faces    - panel keys that can take engraving
+     ui       - extra input rows to show: {lidDepth, gap, hinge, dividers, wall}
+     build(o) - 2D cut panels: [{key, name, w, h, loops:[[pts]], slots:[[pts]], lines:[[pts]]}]
+     assemble(o) - 3D parts: [{key, name, pts:[[x,y]], O, U, V, dir, thick}]
+   opts o: {L, W, H, t, kerf, lidDepth, gap, hinge, dividers, wall} (mm).
+   L=طول W=عرض H=ارتفاع (outer), t = thickness. */
 (function () {
   const G = () => window.BoxGeo;
 
-  // Standard 6-face scheme:
+  // ---------- shared helpers ----------
+  const rectPts = (w, h) => [[0, 0], [w, 0], [w, h], [0, h]];
+  function centroid(p) { let x = 0, y = 0; for (const q of p) { x += q[0]; y += q[1]; } return [x / p.length, y / p.length]; }
+  function scalePoly(p, k) { const c = centroid(p); return p.map(q => [c[0] + (q[0] - c[0]) * k, c[1] + (q[1] - c[1]) * k]); }
+  function maxRadius(p) { const c = centroid(p); let m = 0; for (const q of p) { const d = Math.hypot(q[0] - c[0], q[1] - c[1]); if (d > m) m = d; } return m || 1; }
+
+  // ---------- rectangular body (finger joints) ----------
   // bottom/top: male all sides. front/back (LxH): top,bottom female; left,right male.
-  // left/right sides (WxH): top,bottom female; left,right female.
+  // left/right (WxH): top,bottom female; left,right female.
   function wallSet(L, W, H, t, kerf, withTop) {
     const g = G();
     const panels = [];
@@ -913,26 +963,42 @@ try {
     return panels;
   }
 
+  // 3D plates of a rectangular body. O = outer face, dir = inward normal.
+  function bodyParts(o, withTop) {
+    const L = o.L, W = o.W, H = o.H, t = o.t, zT = t + H;
+    const P = [];
+    P.push({ key: 'bottom', name: 'القاع', pts: rectPts(L, W), O: [0, 0, 0], U: [1, 0, 0], V: [0, 1, 0], dir: [0, 0, 1], thick: t });
+    P.push({ key: 'front', name: 'أمامي', pts: rectPts(L, H), O: [0, 0, zT], U: [1, 0, 0], V: [0, 0, -1], dir: [0, 1, 0], thick: t });
+    P.push({ key: 'back', name: 'خلفي', pts: rectPts(L, H), O: [L, W, zT], U: [-1, 0, 0], V: [0, 0, -1], dir: [0, -1, 0], thick: t });
+    P.push({ key: 'left', name: 'شمال', pts: rectPts(W, H), O: [0, 0, zT], U: [0, 1, 0], V: [0, 0, -1], dir: [1, 0, 0], thick: t });
+    P.push({ key: 'right', name: 'يمين', pts: rectPts(W, H), O: [L, W, zT], U: [0, -1, 0], V: [0, 0, -1], dir: [-1, 0, 0], thick: t });
+    if (withTop) P.push({ key: 'top', name: 'الغطاء', pts: rectPts(L, W), O: [0, 0, zT + t], U: [1, 0, 0], V: [0, 1, 0], dir: [0, 0, -1], thick: t });
+    return P;
+  }
+
   const types = {};
 
   types.closed = {
     label: 'صندوق مغلق (6 أوجه)',
     faces: ['top', 'bottom', 'front', 'back', 'left', 'right'],
-    build(o) { return wallSet(o.L, o.W, o.H, o.t, o.kerf, true); }
+    build(o) { return wallSet(o.L, o.W, o.H, o.t, o.kerf, true); },
+    assemble(o) { return bodyParts(o, true); }
   };
 
   types.open = {
     label: 'صندوق مفتوح من فوق (5 أوجه)',
     faces: ['bottom', 'front', 'back', 'left', 'right'],
-    build(o) { return wallSet(o.L, o.W, o.H, o.t, o.kerf, false); }
+    build(o) { return wallSet(o.L, o.W, o.H, o.t, o.kerf, false); },
+    assemble(o) { return bodyParts(o, false); }
   };
 
   types.lid = {
     label: 'صندوق بغطاء منفصل',
     faces: ['lidTop', 'front', 'back', 'left', 'right', 'bottom'],
+    ui: { lidDepth: true },
     build(o) {
       const g = G();
-      const c = 0.5; // lid clearance
+      const c = 0.5;
       const dl = o.lidDepth || 20;
       const panels = wallSet(o.L, o.W, o.H, o.t, o.kerf, false);
       const LL = o.L + 2 * (o.t + c), LW = o.W + 2 * (o.t + c);
@@ -944,12 +1010,25 @@ try {
         panels.push({ key, name, w: LW, h: dl, loops: [g.panel(LW, dl, ['female', 'female', 'flat', 'female'], o.t, o.kerf)], slots: [] });
       }
       return panels;
+    },
+    assemble(o) {
+      const c = 0.5, dl = o.lidDepth || 20, t = o.t;
+      const LL = o.L + 2 * (t + c), LW = o.W + 2 * (t + c);
+      const ox = -(t + c), oy = -(t + c), zT = t + o.H;
+      const P = bodyParts(o, false);
+      P.push({ key: 'lidTop', name: 'غطاء منفصل', pts: rectPts(LL, LW), O: [ox, oy, zT + dl + t], U: [1, 0, 0], V: [0, 1, 0], dir: [0, 0, -1], thick: t });
+      P.push({ key: 'lidFront', name: 'إطار أمامي', pts: rectPts(LL, dl), O: [ox, oy, zT + dl], U: [1, 0, 0], V: [0, 0, -1], dir: [0, 1, 0], thick: t });
+      P.push({ key: 'lidBack', name: 'إطار خلفي', pts: rectPts(LL, dl), O: [LL + ox, oy + LW, zT + dl], U: [-1, 0, 0], V: [0, 0, -1], dir: [0, -1, 0], thick: t });
+      P.push({ key: 'lidLeft', name: 'إطار شمال', pts: rectPts(LW, dl), O: [ox, oy, zT + dl], U: [0, 1, 0], V: [0, 0, -1], dir: [1, 0, 0], thick: t });
+      P.push({ key: 'lidRight', name: 'إطار يمين', pts: rectPts(LW, dl), O: [LL + ox, oy + LW, zT + dl], U: [0, -1, 0], V: [0, 0, -1], dir: [-1, 0, 0], thick: t });
+      return P;
     }
   };
 
   types.slide = {
     label: 'صندوق بغطاء منزلق',
     faces: ['lidSlide', 'front', 'back', 'left', 'right', 'bottom'],
+    ui: { gap: true },
     build(o) {
       const g = G();
       const gap = o.gap != null ? o.gap : 0.5;
@@ -959,22 +1038,19 @@ try {
       panels.push({ key: 'front', name: 'أمامي', w: o.L, h: o.H, loops: [g.panel(o.L, o.H, ['flat', 'male', 'female', 'male'], o.t, o.kerf)], slots: [] });
       panels.push({ key: 'back', name: 'خلفي (منخفض)', w: o.L, h: o.H - s, loops: [g.panel(o.L, o.H - s, ['flat', 'male', 'female', 'male'], o.t, o.kerf)], slots: [] });
       // stepped side walls: x 0=front .. W=back ; full height for x<t, ledge H-s after
-      for (const [key, name, mirror] of [['left', 'شمال', false], ['right', 'يمين', true]]) {
+      for (const [key, name] of [['left', 'شمال'], ['right', 'يمين']]) {
         const t = o.t, W = o.W, H = o.H, kerf = o.kerf;
-        const bottom = g.edge(W, 'female', t, kerf);               // x 0->W along y=0 (outward=down)
-        const backE = g.edge(H - s, 'female', t, kerf);            // at x=W, y 0->H-s (outward=+x)
-        const frontE = g.edge(H, 'female', t, kerf);               // at x=0, y H->0 (outward=-x)
+        const bottom = g.edge(W, 'female', t, kerf);
+        const backE = g.edge(H - s, 'female', t, kerf);
+        const frontE = g.edge(H, 'female', t, kerf);
         const pts = [];
         for (const p of bottom) pts.push([p[0], -p[1]]);
         for (let i = 1; i < backE.length; i++) pts.push([W + backE[i][1], backE[i][0]]);
         pts.push([t, H - s], [t, H]);
-        // top edge front part: flat from (t,H) to (0,H)
         pts.push([0, H]);
         for (let i = 1; i < frontE.length; i++) pts.push([-frontE[i][1], H - frontE[i][0]]);
-        const fin = mirror ? pts.map(p => [o.L - (o.L - p[0]), p[1]]) : pts; // no-op; both sides identical shape
-        panels.push({ key, name, w: W, h: H, loops: [fin], slots: [] });
+        panels.push({ key, name, w: W, h: H, loops: [g.clean(pts)], slots: [] });
       }
-      // lid: rect (L-2t-play) x (W-t) with finger notch on back edge
       const play = 0.4;
       const lw = o.L - 2 * o.t - play, ll = o.W - o.t;
       const nw = Math.min(24, lw / 3), nd = 5;
@@ -985,10 +1061,509 @@ try {
       ];
       panels.push({ key: 'lidSlide', name: 'الغطاء المنزلق', w: lw, h: ll, loops: [lid], slots: [] });
       return panels;
+    },
+    assemble(o) {
+      const t = o.t, L = o.L, W = o.W, H = o.H;
+      const gap = o.gap != null ? o.gap : 0.5;
+      const s = t + gap;
+      const P = [];
+      P.push({ key: 'bottom', name: 'القاع', pts: rectPts(L, W), O: [0, 0, 0], U: [1, 0, 0], V: [0, 1, 0], dir: [0, 0, 1], thick: t });
+      P.push({ key: 'front', name: 'أمامي', pts: rectPts(L, H), O: [0, 0, t + H], U: [1, 0, 0], V: [0, 0, -1], dir: [0, 1, 0], thick: t });
+      P.push({ key: 'back', name: 'خلفي', pts: rectPts(L, H - s), O: [L, W, t + H - s], U: [-1, 0, 0], V: [0, 0, -1], dir: [0, -1, 0], thick: t });
+      const side = [[0, 0], [W, 0], [W, H - s], [t, H - s], [t, H], [0, H]];
+      P.push({ key: 'left', name: 'شمال', pts: side, O: [0, 0, t], U: [0, 1, 0], V: [0, 0, 1], dir: [1, 0, 0], thick: t });
+      P.push({ key: 'right', name: 'يمين', pts: side, O: [L, W, t], U: [0, -1, 0], V: [0, 0, 1], dir: [-1, 0, 0], thick: t });
+      const lw = L - 2 * t - 0.4, ll = W - t;
+      P.push({ key: 'lidSlide', name: 'الغطاء', pts: rectPts(lw, ll), O: [(L - lw) / 2, 0, t + H - s + t], U: [1, 0, 0], V: [0, 1, 0], dir: [0, 0, -1], thick: t });
+      return P;
     }
   };
 
+  // ---------- drawer: sleeve + sliding tray ----------
+  types.drawer = {
+    label: 'صندوق بدرج',
+    faces: ['tFront', 'front', 'back', 'left', 'right', 'top'],
+    ui: { gap: true },
+    build(o) {
+      const g = G(), t = o.t, kerf = o.kerf, L = o.L, W = o.W, H = o.H;
+      const gap = o.gap != null ? o.gap : 0.5;
+      const Hs = Math.max(5, H - 2 * t);            // sleeve wall height
+      const TL = Math.max(10, L - 2 * t - 2 * gap), TW = Math.max(10, W - 2 * t - 2 * gap);
+      const TH = Math.max(8, Hs - 2 * t - 2 * gap);
+      const p = [];
+      p.push({ key: 'bottom', name: 'قاع الصندوق', w: L, h: W, loops: [g.panel(L, W, ['male', 'male', 'male', 'male'], t, kerf)], slots: [] });
+      p.push({ key: 'top', name: 'أعلى الصندوق', w: L, h: W, loops: [g.panel(L, W, ['male', 'male', 'male', 'male'], t, kerf)], slots: [] });
+      p.push({ key: 'back', name: 'ظهر الصندوق', w: L, h: Hs, loops: [g.panel(L, Hs, ['female', 'male', 'female', 'male'], t, kerf)], slots: [] });
+      for (const [key, name] of [['left', 'شمال الصندوق'], ['right', 'يمين الصندوق']]) {
+        p.push({ key, name, w: W, h: Hs, loops: [g.panel(W, Hs, ['female', 'female', 'female', 'flat'], t, kerf)], slots: [] });
+      }
+      // tray
+      const tray = wallSet(TL, TW, TH, t, kerf, false);
+      for (const q of tray) {
+        q.key = 't' + q.key[0].toUpperCase() + q.key.slice(1);
+        q.name = 'الدرج ' + q.name;
+      }
+      // pull slot in the tray front
+      const front = tray.find(q => q.key === 'tFront');
+      if (front) {
+        const sw = Math.min(TL * 0.5, 60), sh = Math.min(14, TH * 0.3);
+        front.slots.push(rectPts(sw, sh).map(q => [q[0] + (TL - sw) / 2, q[1] + TH * 0.28]));
+      }
+      return p.concat(tray);
+    },
+    assemble(o) {
+      const t = o.t, L = o.L, W = o.W, H = o.H;
+      const gap = o.gap != null ? o.gap : 0.5;
+      const Hs = Math.max(5, H - 2 * t);
+      const TL = Math.max(10, L - 2 * t - 2 * gap), TW = Math.max(10, W - 2 * t - 2 * gap);
+      const TH = Math.max(8, Hs - 2 * t - 2 * gap);
+      const P = [];
+      P.push({ key: 'bottom', name: 'قاع', pts: rectPts(L, W), O: [0, 0, 0], U: [1, 0, 0], V: [0, 1, 0], dir: [0, 0, 1], thick: t });
+      P.push({ key: 'top', name: 'أعلى', pts: rectPts(L, W), O: [0, 0, H], U: [1, 0, 0], V: [0, 1, 0], dir: [0, 0, -1], thick: t });
+      P.push({ key: 'back', name: 'ظهر', pts: rectPts(L, Hs), O: [L, W, t + Hs], U: [-1, 0, 0], V: [0, 0, -1], dir: [0, -1, 0], thick: t });
+      P.push({ key: 'left', name: 'شمال', pts: rectPts(W, Hs), O: [0, 0, t + Hs], U: [0, 1, 0], V: [0, 0, -1], dir: [1, 0, 0], thick: t });
+      P.push({ key: 'right', name: 'يمين', pts: rectPts(W, Hs), O: [L, W, t + Hs], U: [0, -1, 0], V: [0, 0, -1], dir: [-1, 0, 0], thick: t });
+      // tray pulled out 45% toward the front
+      const out = TW * 0.45, tx = (L - TL) / 2, ty = -out;
+      P.push({ key: 'tBottom', name: 'درج', pts: rectPts(TL, TW), O: [tx, ty, t], U: [1, 0, 0], V: [0, 1, 0], dir: [0, 0, 1], thick: t });
+      P.push({ key: 'tFront', name: 'درج', pts: rectPts(TL, TH), O: [tx, ty, t + TH], U: [1, 0, 0], V: [0, 0, -1], dir: [0, 1, 0], thick: t });
+      P.push({ key: 'tBack', name: 'درج', pts: rectPts(TL, TH), O: [tx + TL, ty + TW, t + TH], U: [-1, 0, 0], V: [0, 0, -1], dir: [0, -1, 0], thick: t });
+      P.push({ key: 'tLeft', name: 'درج', pts: rectPts(TW, TH), O: [tx, ty, t + TH], U: [0, 1, 0], V: [0, 0, -1], dir: [1, 0, 0], thick: t });
+      P.push({ key: 'tRight', name: 'درج', pts: rectPts(TW, TH), O: [tx + TL, ty + TW, t + TH], U: [0, -1, 0], V: [0, 0, -1], dir: [-1, 0, 0], thick: t });
+      return P;
+    }
+  };
+
+  // ---------- hinged lid (back wall + living hinge + lid in one piece) ----------
+  function hingePanel(o, withDividerSlots) {
+    const g = G(), t = o.t, kerf = o.kerf || 0, L = o.L, W = o.W, H = o.H;
+    const hh = Math.max(8, o.hinge || 12);
+    const LD = W + 2 * t;
+    const hTot = LD + hh + H;
+    const bottom = g.edge(L, 'female', t, kerf);
+    const rightWall = g.edge(H, 'male', t, kerf);
+    const leftWall = g.edge(H, 'male', t, kerf);
+    const pts = [[0, 0], [L, 0], [L, LD + hh]];
+    for (const p of rightWall) pts.push([L + p[1], LD + hh + p[0]]);
+    for (const p of bottom) pts.push([L - p[0], hTot + p[1]]);
+    for (const p of leftWall) pts.push([-p[1], hTot - p[0]]);
+    pts.push([0, LD + hh]);
+    const clean = [];
+    for (const p of pts) {
+      const q = clean[clean.length - 1];
+      if (!q || Math.abs(q[0] - p[0]) > 1e-9 || Math.abs(q[1] - p[1]) > 1e-9) clean.push(p);
+    }
+    // finger notch on the lid's free edge
+    const nw = Math.min(30, L / 3), nd = 6;
+    const slots = [rectPts(nw, nd).map(q => [q[0] + (L - nw) / 2, q[1] - 0.2])];
+    // living hinge lines across the fold zone (horizontal cuts)
+    const lines = [];
+    if (window.LivingHinge) {
+      const raw = window.LivingHinge.generate({ w: hh, h: L, slot: Math.min(L * 0.35, 22), link: 2.4, pitchX: 4 });
+      for (const l of raw) lines.push(l.map(p => [p[1], p[0] + LD]));
+    }
+    return { pts: clean, slots, lines, LD, hh, hTot, textBox: { x: 0, y: 0, w: L, h: LD } };
+  }
+
+  function hingedBuild(o, dividers) {
+    const g = G(), t = o.t, kerf = o.kerf, L = o.L, W = o.W, H = o.H;
+    const panels = wallSet(L, W, H, t, kerf, false).filter(p => p.key !== 'back');
+    const hp = hingePanel(o);
+    panels.push({ key: 'lid', name: 'الظهر + الغطاء (مفصلة حية)', w: L, h: hp.hTot, loops: [hp.pts], slots: hp.slots, lines: hp.lines, textBox: hp.textBox });
+    if (dividers) {
+      const n = Math.max(1, Math.min(4, o.dividers || 2));
+      const bottom = panels.find(p => p.key === 'bottom');
+      const DW = W - 2 * t, DH = H - 0.5;
+      for (let i = 1; i <= n; i++) {
+        const x = L * i / (n + 1);
+        bottom.slots.push(rectPts(t, DW + 1).map(q => [q[0] + x - t / 2, q[1] + t]));
+        panels.push({ key: 'div' + i, name: 'فاصل ' + i, w: DW, h: DH, loops: [rectPts(DW, DH)], slots: [] });
+      }
+    }
+    return panels;
+  }
+
+  function hingedAssemble(o, dividers) {
+    const t = o.t, L = o.L, W = o.W, H = o.H;
+    const hp = hingePanel(o);
+    const P = bodyParts(o, false).filter(p => p.key !== 'back');
+    P.push({ key: 'lid', name: 'ظهر', pts: rectPts(L, H), O: [L, W, t + H], U: [-1, 0, 0], V: [0, 0, -1], dir: [0, -1, 0], thick: t });
+    // living hinge strip, standing up from the fold
+    P.push({ key: 'lid', name: 'مفصلة', pts: rectPts(L, hp.hh), O: [L, W, t + H + hp.hh], U: [-1, 0, 0], V: [0, 0, -1], dir: [0, -1, 0], thick: t });
+    // lid rotated open ~32 deg around the fold
+    const a = 32 * Math.PI / 180;
+    const V = [0, -Math.cos(a), Math.sin(a)];
+    const O = [0, W - t, t + H + hp.hh];
+    const dir = [0, -Math.sin(a), -Math.cos(a)];
+    P.push({ key: 'lid', name: 'غطاء', pts: rectPts(L, hp.LD), O, U: [1, 0, 0], V, dir, thick: t, textHost: true });
+    if (dividers) {
+      const n = Math.max(1, Math.min(4, o.dividers || 2));
+      const DW = W - 2 * t, DH = H - 0.5;
+      for (let i = 1; i <= n; i++) {
+        const x = L * i / (n + 1);
+        P.push({ key: 'div' + i, name: 'فاصل', pts: rectPts(DW, DH), O: [x - t / 2, t, t + DH], U: [0, 1, 0], V: [0, 0, -1], dir: [1, 0, 0], thick: t });
+      }
+    }
+    return P;
+  }
+
+  types.hinged = {
+    label: 'صندوق بغطاء مفصلي (مفصلة حية)',
+    faces: ['lid', 'front', 'left', 'right', 'bottom'],
+    ui: { hinge: true },
+    build(o) { return hingedBuild(o, false); },
+    assemble(o) { return hingedAssemble(o, false); }
+  };
+
+  types.jewelry = {
+    label: 'بوكس مجوهرات (مفصلي + فواصل)',
+    faces: ['lid', 'front', 'left', 'right', 'bottom'],
+    ui: { hinge: true, dividers: true },
+    build(o) { return hingedBuild(o, true); },
+    assemble(o) { return hingedAssemble(o, true); }
+  };
+
+  // ---------- layered (stacked ring) shapes ----------
+  function layeredPanels(o, outer, wall) {
+    const t = o.t, kerf = o.kerf || 0;
+    const R = maxRadius(outer);
+    const w = Math.min(Math.max(1.5, wall || 4), R * 0.4);
+    const layers = Math.max(3, Math.round(o.H / t));
+    const rings = Math.max(1, layers - 2);
+    const outerK = scalePoly(outer, (R + kerf / 2) / R);
+    const innerK = scalePoly(outer, (R - w - kerf / 2) / R);
+    let x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18;
+    for (const p of outer) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+    const bw = x1 - x0, bh = y1 - y0;
+    const panels = [
+      { key: 'bottom', name: 'القاع', w: bw, h: bh, loops: [outerK], slots: [] },
+      { key: 'top', name: 'الغطاء', w: bw, h: bh, loops: [outerK], slots: [] }
+    ];
+    for (let i = 0; i < rings; i++) panels.push({ key: 'wall' + i, name: 'حلقة ' + (i + 1), w: bw, h: bh, loops: [outerK, innerK], slots: [] });
+    return panels;
+  }
+
+  function layeredAssemble(o, outer) {
+    return [{ key: 'top', name: 'الشكل', pts: outer, O: [0, 0, o.H], U: [1, 0, 0], V: [0, 1, 0], dir: [0, 0, -1], thick: o.H }];
+  }
+
+  function polygonPoints(n, R, cx, cy, startDeg) {
+    const p = [], a0 = (startDeg == null ? -90 : startDeg) * Math.PI / 180;
+    for (let i = 0; i < n; i++) { const a = a0 + i * 2 * Math.PI / n; p.push([cx + R * Math.cos(a), cy + R * Math.sin(a)]); }
+    return p;
+  }
+
+  function starPts(R, points, ratio) {
+    const p = [], n = points * 2;
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI / 2 + i * Math.PI / points;
+      const r = i % 2 === 0 ? R : R * (ratio || 0.45);
+      p.push([R + r * Math.cos(a), R + r * Math.sin(a)]);
+    }
+    return p;
+  }
+
+  function heartPts(w, h) {
+    const p = [];
+    const N = 72;
+    for (let i = 0; i < N; i++) {
+      const t = i / N * 2 * Math.PI;
+      const x = 16 * Math.pow(Math.sin(t), 3);
+      const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+      p.push([x, y]);
+    }
+    let x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18;
+    for (const q of p) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+    const sx = w / (x1 - x0), sy = h / (y1 - y0);
+    // y is up in the formula: flip so the point faces down in cut layout
+    return p.map(q => [(q[0] - x0) * sx, (y1 - q[1]) * sy]);
+  }
+
+  types.star = {
+    label: 'بوكس نجمة (طبقات)',
+    faces: ['top'],
+    ui: { wall: true },
+    build(o) { return layeredPanels(o, starPts(Math.min(o.L, o.W) / 2, 5, 0.45), o.wall); },
+    assemble(o) { return layeredAssemble(o, starPts(Math.min(o.L, o.W) / 2, 5, 0.45)); }
+  };
+
+  types.hex = {
+    label: 'بوكس مسدس (طبقات)',
+    faces: ['top'],
+    ui: { wall: true },
+    build(o) { const R = Math.min(o.L, o.W) / 2; return layeredPanels(o, polygonPoints(6, R, R, R, -90), o.wall); },
+    assemble(o) { const R = Math.min(o.L, o.W) / 2; return layeredAssemble(o, polygonPoints(6, R, R, R, -90)); }
+  };
+
+  types.heart = {
+    label: 'بوكس قلب (طبقات)',
+    faces: ['top'],
+    ui: { wall: true },
+    build(o) { return layeredPanels(o, heartPts(o.L, o.W), o.wall); },
+    assemble(o) { return layeredAssemble(o, heartPts(o.L, o.W)); }
+  };
+
+  types.round = {
+    label: 'بوكس دائري (طبقات)',
+    faces: ['top'],
+    ui: { wall: true },
+    build(o) { const R = Math.min(o.L, o.W) / 2; return layeredPanels(o, polygonPoints(64, R, R, R, 0), o.wall); },
+    assemble(o) { const R = Math.min(o.L, o.W) / 2; return layeredAssemble(o, polygonPoints(64, R, R, R, 0)); }
+  };
+
+  // ---------- pyramid ----------
+  types.pyramid = {
+    label: 'بوكس هرم',
+    faces: ['p1', 'p2', 'p3', 'p4', 'base'],
+    build(o) {
+      const g = G(), t = o.t, kerf = o.kerf, L = o.L, W = o.W, Hp = o.H;
+      const panels = [{ key: 'base', name: 'القاعدة', w: L, h: W, loops: [g.panel(L, W, ['female', 'female', 'female', 'female'], t, kerf)], slots: [] }];
+      const hsF = Math.hypot(Hp, W / 2), hsS = Math.hypot(Hp, L / 2);
+      const defs = [['p1', 'وجه أمامي', L, hsF], ['p2', 'وجه خلفي', L, hsF], ['p3', 'وجه شمال', W, hsS], ['p4', 'وجه يمين', W, hsS]];
+      for (const [key, name, len, hs] of defs) {
+        const base = g.edge(len, 'male', t, kerf);
+        const pts = base.map(p => [p[0], p[1]]);
+        pts.push([len / 2, -hs]);
+        panels.push({ key, name, w: len, h: hs, loops: [g.clean(pts)], slots: [] });
+      }
+      return panels;
+    },
+    assemble(o) {
+      const t = o.t, L = o.L, W = o.W, Hp = o.H;
+      const C = [L / 2, W / 2, t + Hp / 2];
+      const mk = (key, name, O, U, V, thick) => {
+        let d = [U[1] * V[2] - U[2] * V[1], U[2] * V[0] - U[0] * V[2], U[0] * V[1] - U[1] * V[0]];
+        const n = Math.hypot(d[0], d[1], d[2]) || 1; d = d.map(v => v / n);
+        const toC = [C[0] - O[0], C[1] - O[1], C[2] - O[2]];
+        if (d[0] * toC[0] + d[1] * toC[1] + d[2] * toC[2] < 0) d = d.map(v => -v);
+        const vl = Math.hypot(V[0], V[1], V[2]) || 1;
+        return { key, name, O, U, V: V.map(v => v / vl), dir: d, thick };
+      };
+      const hsF = Math.hypot(Hp, W / 2), hsS = Math.hypot(Hp, L / 2);
+      const P = [{ key: 'base', name: 'القاعدة', pts: rectPts(L, W), O: [0, 0, 0], U: [1, 0, 0], V: [0, 1, 0], dir: [0, 0, 1], thick: t }];
+      const tri = (len, hs) => [[0, 0], [len, 0], [len / 2, hs]];
+      P.push(Object.assign(mk('p1', 'أمامي', [0, 0, t], [1, 0, 0], [0, W / 2, Hp], t), { pts: tri(L, hsF), textSign: -1 }));
+      P.push(Object.assign(mk('p2', 'خلفي', [L, W, t], [-1, 0, 0], [0, -W / 2, Hp], t), { pts: tri(L, hsF), textSign: -1 }));
+      P.push(Object.assign(mk('p3', 'شمال', [0, W, t], [0, -1, 0], [L / 2, 0, Hp], t), { pts: tri(W, hsS), textSign: -1 }));
+      P.push(Object.assign(mk('p4', 'يمين', [L, 0, t], [0, 1, 0], [-L / 2, 0, Hp], t), { pts: tri(W, hsS), textSign: -1 }));
+      return P;
+    }
+  };
+
+  // apply manual tab settings before every build
+  for (const k in types) {
+    const orig = types[k].build;
+    types[k].build = function (o) {
+      const g = G();
+      if (g.setTab) g.setTab(o.tabW, o.tabN);
+      return orig.call(this, o);
+    };
+  }
+
   window.BoxTypes = types;
+  window.BoxTypes._layered = layeredPanels;
+})();
+
+</script>
+<script>
+/* view3d.js - small self-contained 3D preview (canvas 2D, painter's algorithm).
+   No external library, works offline and from file://. Global: View3D
+   Scene: {parts:[{key,name,pts:[[x,y]],O,U,V,dir,thick,text:[[[x,y]]]}]}  units mm, Z up. */
+(function () {
+  const V3 = {};
+  const WOOD = [214, 180, 138];
+  const LIGHT = (function () { const l = [-0.35, -0.5, 0.78], n = Math.hypot(l[0], l[1], l[2]); return [l[0] / n, l[1] / n, l[2] / n]; })();
+
+  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+
+  V3.buildFaces = function (scene) {
+    const faces = [];
+    for (const p of scene.parts) {
+      const O = p.O, U = p.U, V = p.V, D = p.dir, th = p.thick || 1;
+      const at = (q, d) => [
+        O[0] + U[0] * q[0] + V[0] * q[1] + D[0] * d,
+        O[1] + U[1] * q[0] + V[1] * q[1] + D[1] * d,
+        O[2] + U[2] * q[0] + V[2] * q[1] + D[2] * d
+      ];
+      const n = p.pts.length;
+      faces.push({ v: p.pts.map(q => at(q, 0)), n: [-D[0], -D[1], -D[2]], side: false, part: p.key });
+      faces.push({ v: p.pts.map(q => at(q, th)), n: [D[0], D[1], D[2]], side: false, part: p.key });
+      for (let i = 0; i < n; i++) {
+        const a = p.pts[i], b = p.pts[(i + 1) % n];
+        const quad = [at(a, 0), at(b, 0), at(b, th), at(a, th)];
+        const e1 = [quad[1][0] - quad[0][0], quad[1][1] - quad[0][1], quad[1][2] - quad[0][2]];
+        const e2 = [quad[3][0] - quad[0][0], quad[3][1] - quad[0][1], quad[3][2] - quad[0][2]];
+        faces.push({ v: quad, n: cross(e1, e2), side: true, part: p.key });
+      }
+    }
+    return faces;
+  };
+
+  V3.create = function (canvas) {
+    const ctx = canvas.getContext('2d');
+    let scene = null, faces = [], yaw = -0.72, pitch = 0.42, zoom = 1;
+    let center = [0, 0, 0], radius = 100, spin = false, spinRaf = 0, pend = 0;
+    const pointers = new Map();
+    let pinchStart = 0, zoomStart = 1;
+
+    function bounds() {
+      let x0 = 1e18, y0 = 1e18, z0 = 1e18, x1 = -1e18, y1 = -1e18, z1 = -1e18;
+      for (const f of faces) for (const v of f.v) {
+        if (v[0] < x0) x0 = v[0]; if (v[1] < y0) y0 = v[1]; if (v[2] < z0) z0 = v[2];
+        if (v[0] > x1) x1 = v[0]; if (v[1] > y1) y1 = v[1]; if (v[2] > z1) z1 = v[2];
+      }
+      if (x0 > x1) return { c: [0, 0, 0], r: 50 };
+      const c = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
+      let r = 1;
+      for (const f of faces) for (const v of f.v) r = Math.max(r, Math.hypot(v[0] - c[0], v[1] - c[1], v[2] - c[2]));
+      return { c, r };
+    }
+
+    function resize() {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
+      const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { w: canvas.clientWidth, h: canvas.clientHeight };
+    }
+
+    function draw() {
+      pend = 0;
+      const size = resize();
+      const W = size.w, H = size.h;
+      ctx.clearRect(0, 0, W, H);
+      if (!faces.length) return;
+      const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const f = radius * 4.2;
+      const k = Math.min(W, H) * 0.46 / radius * zoom;
+      const proj = v => {
+        const dx = v[0] - center[0], dy = v[1] - center[1], dz = v[2] - center[2];
+        const x1 = dx * cy + dy * sy;
+        const y1 = -dx * sy + dy * cy;
+        const Xs = x1;
+        const Ys = -(dz * cp - y1 * sp);
+        const Zs = y1 * cp + dz * sp;
+        const s = f / (f + Zs);
+        return [W / 2 + Xs * s * k, H / 2 + Ys * s * k, Zs];
+      };
+      const list = [];
+      for (const fc of faces) {
+        const pts = [], n = fc.v.length;
+        let z = 0, ok = true;
+        for (const v of fc.v) {
+          const p = proj(v);
+          pts.push(p); z += p[2];
+          if (!isFinite(p[0]) || !isFinite(p[1])) ok = false;
+        }
+        if (!ok) continue;
+        list.push({ pts, z: z / n, fc });
+      }
+      list.sort((a, b) => b.z - a.z);
+      for (const item of list) {
+        const fc = item.fc;
+        let nv = fc.n;
+        const nl = Math.hypot(nv[0], nv[1], nv[2]) || 1;
+        const d = Math.abs((nv[0] * LIGHT[0] + nv[1] * LIGHT[1] + nv[2] * LIGHT[2]) / nl);
+        const shade = (fc.side ? 0.55 : 0.66) + 0.42 * d;
+        const col = 'rgb(' + Math.round(WOOD[0] * shade) + ',' + Math.round(WOOD[1] * shade) + ',' + Math.round(WOOD[2] * shade) + ')';
+        ctx.beginPath();
+        ctx.moveTo(item.pts[0][0], item.pts[0][1]);
+        for (let i = 1; i < item.pts.length; i++) ctx.lineTo(item.pts[i][0], item.pts[i][1]);
+        ctx.closePath();
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.lineWidth = 0.7;
+        ctx.strokeStyle = 'rgba(120,88,52,0.55)';
+        ctx.stroke();
+      }
+      // engraved text on the outer face of its plate
+      for (const p of scene.parts) {
+        if (!p.text || !p.text.length) continue;
+        const O = p.O, U = p.U, V = p.V, D = p.dir;
+        const at = (q) => [
+          O[0] + U[0] * q[0] + V[0] * q[1] - D[0] * 0.25,
+          O[1] + U[1] * q[0] + V[1] * q[1] - D[1] * 0.25,
+          O[2] + U[2] * q[0] + V[2] * q[1] - D[2] * 0.25
+        ];
+        ctx.strokeStyle = 'rgba(74,48,24,0.9)';
+        ctx.lineWidth = 0.8;
+        for (const loop of p.text) {
+          if (!loop.length) continue;
+          ctx.beginPath();
+          for (let i = 0; i < loop.length; i++) {
+            const s = proj(at(loop[i]));
+            if (i === 0) ctx.moveTo(s[0], s[1]); else ctx.lineTo(s[0], s[1]);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        }
+      }
+    }
+
+    function schedule() { if (!pend) pend = requestAnimationFrame(draw); }
+
+    V3.setScene = function (s) {
+      scene = s;
+      faces = s && s.parts && s.parts.length ? V3.buildFaces(s) : [];
+      const b = bounds();
+      center = b.c; radius = b.r;
+      zoom = 1;
+      schedule();
+    };
+    V3.stats = function () { return { parts: scene ? scene.parts.length : 0, faces: faces.length, radius: Math.round(radius) }; };
+    V3.setView = function (y, p, z) { if (y != null) yaw = y; if (p != null) pitch = p; if (z != null) zoom = z; schedule(); };
+    V3.resetView = function () { yaw = -0.72; pitch = 0.42; zoom = 1; schedule(); };
+    V3.setSpin = function (on) {
+      spin = !!on;
+      cancelAnimationFrame(spinRaf);
+      if (!spin) return;
+      const step = () => { if (!spin) return; yaw += 0.014; draw(); spinRaf = requestAnimationFrame(step); };
+      spinRaf = requestAnimationFrame(step);
+    };
+    V3.isSpin = function () { return spin; };
+    V3.redraw = schedule;
+    V3.drawNow = draw;
+
+    canvas.addEventListener('pointerdown', e => {
+      canvas.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) {
+        const it = [...pointers.values()];
+        pinchStart = Math.hypot(it[0].x - it[1].x, it[0].y - it[1].y);
+        zoomStart = zoom;
+      }
+    });
+    canvas.addEventListener('pointermove', e => {
+      const prev = pointers.get(e.pointerId);
+      if (!prev) return;
+      const cur = { x: e.clientX, y: e.clientY };
+      if (pointers.size >= 2) {
+        pointers.set(e.pointerId, cur);
+        const it = [...pointers.values()];
+        const d = Math.hypot(it[0].x - it[1].x, it[0].y - it[1].y);
+        if (pinchStart > 4) zoom = Math.max(0.35, Math.min(4, zoomStart * d / pinchStart));
+        schedule();
+        return;
+      }
+      pointers.set(e.pointerId, cur);
+      yaw += (cur.x - prev.x) * 0.010;
+      pitch = Math.max(-1.35, Math.min(1.35, pitch + (cur.y - prev.y) * 0.010));
+      schedule();
+    });
+    const up = e => { pointers.delete(e.pointerId); pinchStart = 0; };
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      zoom = Math.max(0.35, Math.min(4, zoom * Math.exp(-e.deltaY * 0.0016)));
+      schedule();
+    }, { passive: false });
+    window.addEventListener('resize', schedule);
+    return V3;
+  };
+
+  window.View3D = V3;
 })();
 
 </script>
@@ -1440,7 +2015,11 @@ try {
   const FACE_LABELS = {
     top: 'الغطاء (أعلى)', bottom: 'القاع', front: 'الأمامي', back: 'الخلفي',
     left: 'الشمال', right: 'اليمين', lidTop: 'الغطاء المنفصل', lidSlide: 'الغطاء المنزلق',
+    lid: 'الغطاء', tFront: 'واجهة الدرج', base: 'القاعدة',
+    p1: 'وجه أمامي', p2: 'وجه خلفي', p3: 'وجه شمال', p4: 'وجه يمين',
   };
+
+  let view3d = null, viewMode = 'flat';
 
   // ---------- BOX SECTION ----------
   function boxInputs() {
@@ -1448,7 +2027,9 @@ try {
       type: $('boxType').value,
       L: num('inL'), W: num('inW'), H: num('inH'),
       t: num('inT'), kerf: num('inKerf'),
+      tabW: num('inTabW'), tabN: num('inTabN'),
       lidDepth: num('inLidDepth'), gap: num('inGap'),
+      hinge: num('inHinge'), dividers: num('inDividers'), wall: num('inWall'),
       text: $('inText').value.trim(),
       font: $('inFont').value,
       textSize: num('inTextSize'),
@@ -1459,41 +2040,80 @@ try {
     };
   }
 
+  function fillTypeSelect() {
+    const sel = $('boxType');
+    sel.innerHTML = '';
+    for (const [k, t] of Object.entries(window.BoxTypes)) {
+      if (k[0] === '_') continue;
+      const op = document.createElement('option');
+      op.value = k; op.textContent = t.label;
+      sel.appendChild(op);
+    }
+    if (!sel.value) sel.value = 'closed';
+  }
+
   function renderFaceChecks() {
     const type = window.BoxTypes[$('boxType').value];
+    const ui = type.ui || {};
     const box = $('faceChecks');
     box.innerHTML = '';
     for (const f of type.faces) {
-      const id = 'face_' + f;
       const lab = document.createElement('label');
       lab.className = 'chip';
-      lab.innerHTML = '<input type="checkbox" id="' + id + '" value="' + f + '"' + (f === type.faces[0] ? ' checked' : '') + '> ' + (FACE_LABELS[f] || f);
+      lab.innerHTML = '<input type="checkbox" id="face_' + f + '" value="' + f + '"' + (f === type.faces[0] ? ' checked' : '') + '> ' + (FACE_LABELS[f] || f);
       box.appendChild(lab);
     }
-    $('inLidDepthRow').style.display = $('boxType').value === 'lid' ? '' : 'none';
-    $('inGapRow').style.display = $('boxType').value === 'slide' ? '' : 'none';
+    $('inLidDepthRow').style.display = ui.lidDepth ? '' : 'none';
+    $('inGapRow').style.display = ui.gap ? '' : 'none';
+    $('inHingeRow').style.display = ui.hinge ? '' : 'none';
+    $('inDivRow').style.display = ui.dividers ? '' : 'none';
+    $('inWallRow').style.display = ui.wall ? '' : 'none';
+  }
+
+  function panelBox(p) {
+    if (p.textBox) return p.textBox;
+    let x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18;
+    for (const l of p.loops) for (const q of l) {
+      if (q[0] < x0) x0 = q[0]; if (q[1] < y0) y0 = q[1];
+      if (q[0] > x1) x1 = q[0]; if (q[1] > y1) y1 = q[1];
+    }
+    return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+  }
+
+  function buildScene(type, o, textByPanel) {
+    let parts = [];
+    try { parts = type.assemble ? (type.assemble(o) || []) : []; } catch (e) { parts = []; }
+    for (const k in textByPanel) {
+      const cands = parts.filter(p => p.key === k);
+      if (!cands.length) continue;
+      const host = cands.find(p => p.textHost) || cands[0];
+      const s = host.textSign || 1;
+      host.text = textByPanel[k].map(l => l.map(q => [q[0], q[1] * s]));
+    }
+    return { parts };
   }
 
   async function buildBoxItems(o) {
-    const panels = window.BoxTypes[o.type].build(o);
-    // optional text per face
+    const type = window.BoxTypes[o.type];
+    const panels = type.build(o);
     let textShape = null;
-    if (o.text && o.textSize > 0) {
-      textShape = await window.TextKit.shape(o.text, o.font, o.textSize);
-    }
+    if (o.text && o.textSize > 0) textShape = await window.TextKit.shape(o.text, o.font, o.textSize);
     const chosen = Array.from(document.querySelectorAll('#faceChecks input:checked')).map(c => c.value);
+    const textByPanel = {};
     const parts = [];
     for (const p of panels) {
       const cut = { loops: p.loops.concat(p.slots || []), layer: 'cut', panel: p };
       const items = [cut];
+      if (p.lines && p.lines.length) items.push({ loops: p.lines, layer: 'cut', open: true, panel: p });
       if (textShape && chosen.includes(p.key)) {
-        const tx = (p.w - textShape.w) / 2, ty = (p.h - textShape.h) / 2;
+        const bx = panelBox(p);
+        const tx = bx.x + (bx.w - textShape.w) / 2, ty = bx.y + (bx.h - textShape.h) / 2;
         const loops = textShape.loops.map(l => l.map(q => [q[0] + tx, q[1] + ty]));
         items.push({ loops, layer: o.textMode === 'cut' ? 'cut' : 'engrave', panel: p });
+        textByPanel[p.key] = loops;
       }
       parts.push({ panel: p, items });
     }
-    // layout
     const placed = [];
     if (o.sheetOn && o.sheetW > 0 && o.sheetH > 0) {
       const pieces = parts.map((pt, i) => {
@@ -1507,7 +2127,7 @@ try {
       }
       for (const u of res.unplaced) {
         const i = parseInt(u.id.split('#')[0].slice(1));
-        placed.push({ part: parts[i], x: 0, y: 0 }); // fallback below
+        placed.push({ part: parts[i], x: 0, y: 0 });
       }
       window._lastUnplaced = res.unplaced.length;
     } else {
@@ -1521,28 +2141,50 @@ try {
       }
       window._lastUnplaced = 0;
     }
-    // apply placements (shift loops so panel local coords land at x,y)
     const items = [];
     for (const pl of placed) {
       const b = window.BoxGeo.bbox(pl.part.items.map(it => ({ pts: it.loops.flat() })));
       const ox = pl.x - b.x0, oy = pl.y - b.y0;
       for (const it of pl.part.items) {
-        items.push({ loops: it.loops.map(l => l.map(q => [q[0] + ox, q[1] + oy])), layer: it.layer });
+        items.push({ loops: it.loops.map(l => l.map(q => [q[0] + ox, q[1] + oy])), layer: it.layer, open: it.open });
       }
     }
-    return { items, panels: parts.map(p => p.panel), sheet: o.sheetOn ? { w: o.sheetW, h: o.sheetH } : null };
+    return {
+      items,
+      panels: parts.map(p => p.panel),
+      sheet: o.sheetOn ? { w: o.sheetW, h: o.sheetH } : null,
+      scene: buildScene(type, o, textByPanel)
+    };
   }
 
   let lastBox = null;
+
+  function showView(mode) {
+    viewMode = mode;
+    const flat = $('preview'), c = $('c3d');
+    flat.style.display = mode === 'flat' ? '' : 'none';
+    c.style.display = mode === '3d' ? '' : 'none';
+    document.querySelectorAll('.vbtn').forEach(b => b.classList.toggle('active', b.dataset.view === mode));
+    if (mode === '3d' && lastBox && lastBox.scene.parts.length) {
+      if (!view3d) view3d = window.View3D.create(c);
+      view3d.setScene(lastBox.scene);
+      view3d.drawNow();
+    } else if (mode === 'flat' && lastBox) {
+      $('preview').innerHTML = window.ExportKit.svg(lastBox.items, { sheet: lastBox.sheet, pad: 5 });
+    }
+  }
+
   async function previewBox() {
     const o = boxInputs();
     if (o.L <= 0 || o.W <= 0 || o.t <= 0) { alert('دخل الأبعاد وسماكة الخامة الأول'); return; }
-    if (o.text && o.textSize > 0) $('previewBoxBtn').disabled = true;
+    $('previewBoxBtn').disabled = true;
     const r = await buildBoxItems(o);
     lastBox = r;
-    const svg = window.ExportKit.svg(r.items, { sheet: r.sheet, pad: 5 });
-    $('preview').innerHTML = svg;
-    $('partsList').innerHTML = r.panels.map(p => '<span class="partchip">' + p.name + ' (' + Math.round(p.w) + '×' + Math.round(p.h) + ')</span>').join(' ');
+    $('partsList').innerHTML = r.panels.map(p => '<span class="partchip">' + p.name + ' (' + Math.round(p.w) + '×' + Math.round(p.h) + ')</span>').join(' ') +
+      '<span class="partchip">قطع: ' + r.panels.length + '</span>';
+    $('preview').innerHTML = window.ExportKit.svg(r.items, { sheet: r.sheet, pad: 5 });
+    if (view3d) view3d.setScene(r.scene);
+    showView(viewMode);
     $('previewBoxBtn').disabled = false;
     if (window._lastUnplaced) alert('في ' + window._lastUnplaced + ' قطعة مالهاش مكان على اللوح — كبّر اللوح أو صغّر المقاسات');
   }
@@ -1573,10 +2215,15 @@ try {
     if (!n) return;
     const d = window.Presets.load(n);
     if (!d) return;
-    $('boxType').value = d.type; renderFaceChecks();
+    if (window.BoxTypes[d.type]) $('boxType').value = d.type;
+    renderFaceChecks();
     $('inL').value = d.L; $('inW').value = d.W; $('inH').value = d.H;
     $('inT').value = d.t; $('inKerf').value = d.kerf;
+    $('inTabW').value = d.tabW || 0; $('inTabN').value = d.tabN || 0;
     $('inLidDepth').value = d.lidDepth; $('inGap').value = d.gap;
+    if (d.hinge != null) $('inHinge').value = d.hinge;
+    if (d.dividers != null) $('inDividers').value = d.dividers;
+    if (d.wall != null) $('inWall').value = d.wall;
     $('inText').value = d.text; $('inFont').value = d.font;
     $('inTextSize').value = d.textSize; $('inTextMode').value = d.textMode;
     $('sheetOn').checked = d.sheetOn; $('sheetW').value = d.sheetW; $('sheetH').value = d.sheetH;
@@ -1598,6 +2245,7 @@ try {
     lastHinge = items;
     $('preview').innerHTML = window.ExportKit.svg(items, { pad: 5 });
     $('partsList').innerHTML = '<span class="partchip">خطوط قص: ' + lines.length + '</span>';
+    showView('flat');
   }
   function exportHinge(kind) {
     if (!lastHinge) return;
@@ -1656,7 +2304,6 @@ try {
         used += pl.w * pl.h;
         const rad = (pl.angle || 0) * Math.PI / 180;
         const cos = Math.cos(rad), sin = Math.sin(rad);
-        // rotate around own bbox center, then translate to bounding rect origin at (pl.x, pl.y)
         const cx = pl.w / 2, cy = pl.h / 2;
         const rot = loops.map(l => l.map(q => {
           const dx = q[0] - cx, dy = q[1] - cy;
@@ -1671,6 +2318,7 @@ try {
     const eff = (100 * used / (sheet.w * sheet.h)).toFixed(1);
     $('partsList').innerHTML = '<span class="partchip">ألواح: ' + res.sheets.length + '</span> <span class="partchip">استغلال: ' + eff + '%</span>' +
       (res.unplaced.length ? ' <span class="partchip warn">مفيش مكان لـ ' + res.unplaced.length + ' قطعة</span>' : '');
+    showView('flat');
   }
   function exportNest(kind) {
     if (!lastNest) return;
@@ -1686,9 +2334,12 @@ try {
     document.querySelectorAll('.tabbtn').forEach(b => b.classList.toggle('active', b.dataset.sec === name));
     $('preview').innerHTML = ''; $('partsList').innerHTML = '';
     lastBox = lastHinge = lastNest = null;
+    if (view3d) view3d.setScene({ parts: [] });
+    showView('flat');
   }
 
   window.addEventListener('DOMContentLoaded', () => {
+    fillTypeSelect();
     renderFaceChecks();
     refreshPresets();
     addPieceRow(200, 100, 2); addPieceRow(100, 80, 4);
@@ -1697,6 +2348,15 @@ try {
     $('previewBoxBtn').onclick = () => previewBox().catch(e => alert('حصلت مشكلة: ' + e.message));
     $('exportBoxSvg').onclick = () => exportBox('svg');
     $('exportBoxDxf').onclick = () => exportBox('dxf');
+    document.querySelectorAll('.vbtn').forEach(b => {
+      if (b.dataset.view) b.onclick = () => showView(b.dataset.view);
+    });
+    $('spinBtn').onclick = () => {
+      if (!view3d) view3d = window.View3D.create($('c3d'));
+      view3d.setSpin(!view3d.isSpin());
+      $('spinBtn').classList.toggle('active', view3d.isSpin());
+    };
+    $('resetView').onclick = () => { if (view3d) view3d.resetView(); };
     $('presetSave').onclick = presetSave;
     $('presetLoad').onclick = presetLoad;
     $('presetDelete').onclick = presetDelete;
@@ -1709,25 +2369,43 @@ try {
     $('exportNestSvg').onclick = () => exportNest('svg');
     $('exportNestDxf').onclick = () => exportNest('dxf');
     document.querySelectorAll('.tabbtn').forEach(b => b.onclick = () => switchSection(b.dataset.sec));
-    // warm up HarfBuzz in background
     window.TextKit.ready().then(() => window.TextKit.getFont('amiri')).catch(() => {});
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-    if (location.search.indexOf('selftest') >= 0) {
-      (async () => {
-        const out = [];
-        try {
-          if (location.search.indexOf('withtext') >= 0) { document.getElementById('inText').value = 'ورشة زيدان'; }
-          await previewBox(); out.push('box:' + (lastBox ? lastBox.items.length : 0));
-          const svg1 = window.ExportKit.svg(lastBox.items, { pad: 2 });
-          const dxf1 = window.ExportKit.dxf(lastBox.items);
-          out.push('svg:' + svg1.length, 'dxf:' + dxf1.length);
-          previewHinge(); out.push('hinge:' + (lastHinge ? 'ok' : 'no'));
-          await runNesting(); out.push('nest:' + (lastNest ? lastNest.items.length : 0));
-          document.title = 'SELFTEST-OK ' + out.join(' ');
-        } catch (e) { document.title = 'SELFTEST-FAIL ' + e.message; }
-      })();
+    if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(() => {});
+    const mt = /[?&]type=(\w+)/.exec(location.search);
+    if (mt && window.BoxTypes[mt[1]]) {
+      $('boxType').value = mt[1]; renderFaceChecks();
+      if (location.search.indexOf('withtext') >= 0) $('inText').value = 'ورشة زيدان';
+      previewBox().then(() => { if (location.search.indexOf('v=3d') >= 0) showView('3d'); });
     }
+    if (location.search.indexOf('selftest') >= 0) runSelftest();
   });
+
+  async function runSelftest() {
+    const out = [], report = { types: {} };
+    try {
+      if (location.search.indexOf('withtext') >= 0) $('inText').value = 'ورشة زيدان';
+      const keys = Object.keys(window.BoxTypes).filter(k => k[0] !== '_');
+      for (const k of keys) {
+        $('boxType').value = k;
+        renderFaceChecks();
+        await previewBox();
+        const svg = window.ExportKit.svg(lastBox.items, { pad: 2 });
+        const dxf = window.ExportKit.dxf(lastBox.items);
+        const faces = window.View3D.buildFaces(lastBox.scene);
+        let pts = 0;
+        for (const it of lastBox.items) for (const l of it.loops) pts += l.length;
+        report.types[k] = { panels: lastBox.panels.length, parts: lastBox.scene.parts.length, faces: faces.length, pts, svg: svg.length, dxf: dxf.length };
+        out.push(k + ':' + lastBox.panels.length + '/' + faces.length);
+      }
+      previewHinge(); out.push('hinge:' + (lastHinge ? 'ok' : 'no'));
+      await runNesting(); out.push('nest:' + (lastNest ? lastNest.items.length : 0));
+      window.__selftest = report;
+      document.title = 'SELFTEST-OK ' + out.join(' ');
+    } catch (e) {
+      document.title = 'SELFTEST-FAIL ' + e.message;
+      window.__selftest = { error: e.message, report };
+    }
+  }
 })();
 
 </script>
